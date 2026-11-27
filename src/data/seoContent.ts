@@ -24,6 +24,12 @@ export interface SeoBrandInfo {
   relatedGuideSlugs?: string[];
 }
 
+export interface SeoGuideComparisonTable {
+  caption?: string;
+  headers: string[];
+  rows: string[][];
+}
+
 export interface SeoGuideInfo {
   slug: string;
   title: string;
@@ -37,6 +43,7 @@ export interface SeoGuideInfo {
   category: string;
   relatedCategorySlug?: string;
   relatedBrandSlugs?: string[];
+  comparisonTable?: SeoGuideComparisonTable;
   sections: {
     heading: string;
     content: string;
@@ -44,12 +51,97 @@ export interface SeoGuideInfo {
   }[];
 }
 
+export interface SeoFaqItem {
+  question: string;
+  answer: string;
+}
+
 export const CANONICAL_SITE_URL = 'https://www.konichiwamart.com';
+
+/**
+ * Single source of truth for Brand Entity Disambiguation (NAP + sameAs)
+ * Clearly differentiates Konichiwa Mart (Mumbai, India) in Google's Knowledge Graph.
+ */
+export const BRAND_ENTITY_CONFIG = {
+  name: 'Konichiwa Mart',
+  alternateNames: [
+    'KonichiwaMart',
+    'Konichiwa Mart India',
+    'Konichiwa Mart Japanese Beauty Store',
+  ],
+  url: CANONICAL_SITE_URL,
+  email: 'info@konichiwamart.com',
+  telephone: '+91-91523-53737',
+  telephoneDisplay: '+91 91523 53737',
+  address: {
+    streetAddress:
+      "Car's Empire, Sardar Vallabhai Patel Rd, opp. Model Town, near Punjab & Maharashtra Bank, MMRDA Colony, Andheri East",
+    addressLocality: 'Mumbai',
+    addressRegion: 'Maharashtra',
+    postalCode: '400093',
+    addressCountry: 'IN',
+  },
+  sameAs: [
+    'https://www.instagram.com/konichiwa_mart',
+  ],
+};
+
+/**
+ * Structured Homepage FAQs rendered visibly in the storefront and emitted as FAQPage JSON-LD
+ */
+export const HOMEPAGE_FAQS: SeoFaqItem[] = [
+  {
+    question: 'Are the Japanese beauty products sold on Konichiwa Mart (KonichiwaMart) 100% authentic?',
+    answer:
+      'Yes. Konichiwa Mart is an independent Mumbai-based Japanese beauty store in India. Every sunscreen, cleanser, hair mask, serum, and sheet mask is imported directly from authorized Japanese distributors with intact Japanese packaging and original factory batch codes.',
+  },
+  {
+    question: 'Which Japanese beauty products are bestsellers in India on Konichiwa Mart?',
+    answer:
+      'Our most-ordered Japanese beauty essentials across India include Shiseido Fino Premium Touch Hair Mask, Tsubaki Premium EX Repair Mask, Senka Perfect Whip Facial Foam, Bioré UV Aqua Rich Watery Essence SPF50+ PA++++, Rohto Melano CC Vitamin C, Hada Labo hyaluronic lotions, Keana Nadeshiko Rice Masks, and Quality 1st Derma Laser sheet masks.',
+  },
+  {
+    question: 'How fast is delivery across India and what are the shipping charges?',
+    answer:
+      'All orders are dispatched directly from our Mumbai fulfillment hub with tracked pan-India courier delivery in 5 to 7 business days. Standard shipping is ₹150 on orders below ₹1,500 and completely FREE on orders of ₹1,500 or above.',
+  },
+  {
+    question: 'How do I choose between Shiseido Fino and Tsubaki hair masks for Indian weather?',
+    answer:
+      'Choose Shiseido Fino Premium Touch Hair Mask if your hair is dry, frizzy, heat-styled, or chemically treated and needs deep royal-jelly lipid repair. Choose Shiseido Tsubaki Premium EX Repair Mask if you have fine-to-normal hair and want zero-wait, lightweight camellia-oil gloss without heaviness.',
+  },
+  {
+    question: 'Are Japanese sunscreens suitable for humid Indian summers and medium-to-deep skin tones?',
+    answer:
+      'Yes. Japanese sunscreens like Bioré UV Aqua Rich use micro-defense organic UV filters suspended in a water-light gel that dries transparent within seconds—leaving zero white cast on melanin-rich Indian skin while offering SPF50+ PA++++ protection.',
+  },
+  {
+    question: 'What is Konichiwa Mart’s return and refund policy?',
+    answer:
+      'We offer a transparent 7-day return window for any damaged, defective, or incorrect item received, with refunds processed back to your original payment method within 3 to 5 business days. You can also reach our Mumbai support desk on +91 91523 53737 or info@konichiwamart.com.',
+  },
+];
 
 /**
  * Authentic Japanese Skincare Categories with search-intent optimization
  */
 export const SEO_CATEGORIES: Record<string, SeoCategoryInfo> = {
+  'japanese-beauty-products': {
+    slug: 'japanese-beauty-products',
+    name: 'Japanese Beauty Products',
+    title: 'Buy Authentic Japanese Beauty Products in India | Konichiwa Mart (KonichiwaMart)',
+    metaDescription: 'Shop 100% authentic Japanese beauty products in India at Konichiwa Mart (KonichiwaMart). Direct Japan imports of Shiseido Fino, Tsubaki, Senka, Bioré UV, Hada Labo, Melano CC & Keana Rice Masks.',
+    h1: 'Authentic Japanese Beauty Products Online in India',
+    introText: 'Explore India’s dedicated Japanese beauty dispensary at Konichiwa Mart (KonichiwaMart). Every J-Beauty product in our catalog—from water-light Japanese sunscreens and micro-dense Senka cleansers to viral Shiseido Fino & Tsubaki hair masks and Japanese rice sheet masks—is sourced directly from Japan with verified batch freshness and tracked pan-India delivery from Mumbai.',
+    badge: 'Direct Japan Imports · Mumbai Dispatch',
+    relatedBrandSlugs: ['shiseido', 'fino', 'tsubaki', 'senka', 'biore', 'hada-labo', 'melano-cc', 'keana-nadeshiko', 'lululun'],
+    relatedGuideSlugs: [
+      'buy-authentic-japanese-beauty-products-india',
+      'fino-vs-tsubaki-hair-mask-india',
+      'j-beauty-vs-k-beauty-indian-skin',
+      'japanese-skincare-routine-beginners',
+    ]
+  },
   'sunscreen': {
     slug: 'sunscreen',
     name: 'Japanese Sunscreen',
@@ -521,6 +613,135 @@ export const SEO_GUIDES: Record<string, SeoGuideInfo> = {
         heading: '3. Fino vs. Tsubaki vs. &honey: Which Japanese Hair Treatment is Right for You?',
         content: 'Shiseido Fino (Royal Jelly + PCA) is best for chemically treated, bleached, or intensely damaged hair. Tsubaki (Red Camellia Seed Oil) delivers lightweight, salon-mirror gloss for normal-to-dry hair. &honey utilizes certified organic honey to lock in 14% optimal moisture for wavy, unmanageable frizz.',
         recommendedProductSlugs: ['fino-premium-touch-mask', 'honey-melty-hair-pack']
+      }
+    ]
+  },
+  'fino-vs-tsubaki-hair-mask-india': {
+    slug: 'fino-vs-tsubaki-hair-mask-india',
+    title: 'Fino vs Tsubaki Hair Mask: Which Japanese Hair Mask is Best for Indian Hair? | Konichiwa Mart',
+    metaDescription: 'Honest comparison of Shiseido Fino Premium Touch vs Tsubaki Premium EX Repair Mask for Indian hair types, porosity, monsoon frizz, and daily use. Buy authentic imports at Konichiwa Mart.',
+    h1: 'Shiseido Fino vs. Tsubaki Hair Mask: Which Japanese Hair Mask Fits Your Hair?',
+    excerpt: 'Both Shiseido Fino and Tsubaki are iconic Japanese hair masks, but they target different hair porosities and textures. Here is how to pick the exact formula for Indian humidity and water conditions.',
+    readTime: '5 min read',
+    publishedDate: '2026-11-26',
+    updatedDate: '2026-11-26',
+    author: 'Konichiwa Mart Editorial Team',
+    category: 'Product Comparisons',
+    relatedCategorySlug: 'hair-care',
+    relatedBrandSlugs: ['fino', 'tsubaki', 'shiseido', 'honey'],
+    comparisonTable: {
+      caption: 'Side-by-Side Comparison: Shiseido Fino vs. Shiseido Tsubaki',
+      headers: ['Feature', 'Shiseido Fino Premium Touch', 'Shiseido Tsubaki Premium EX'],
+      rows: [
+        ['Best Hair Type', 'Dry, thick, bleached, heat-damaged, high-porosity hair', 'Fine-to-medium, normal, dull, low-to-medium porosity hair'],
+        ['Hero Actives', 'Royal Jelly EX, Squalane, Lipidure EX, Glutamic Acid', 'Japanese Red Camellia Seed Oil, Pearl Protein, Dual Amino Acids'],
+        ['Texture & Weight', 'Rich, creamy balm for deep cuticle reconstruction', 'Silky golden emulsion; weightless salon gloss'],
+        ['Wait Time in Shower', '5 to 10 minutes (warm towel boosts absorption)', '0 seconds — instant rinse-off absorption technology'],
+        ['Recommended Frequency', '1 to 2 times per week', '1 to 3 times per week without weighing roots down']
+      ]
+    },
+    sections: [
+      {
+        heading: '1. Understanding Hair Porosity in Indian Weather',
+        content: 'Indian tap water hardness and coastal or monsoon humidity make hair cuticles lift easily, causing frizz and dullness. Both Fino and Tsubaki are manufactured by Shiseido in Japan, yet Fino focuses on protein-plus-lipid repair for damaged strands while Tsubaki excels at instant moisture sealing and mirror shine.',
+        recommendedProductSlugs: ['fino-premium-touch-mask', 'tsubaki-hair-mask']
+      },
+      {
+        heading: '2. When to Pick Shiseido Fino Premium Touch Hair Mask',
+        content: 'Choose Fino if you straighten, color, bleach, or struggle with coarse, brittle ends. Its 7 beauty essences—led by Royal Jelly EX and PCA—penetrate cracked cuticles to restore bounce and softness after a single 5-minute warm-towel soak.',
+        recommendedProductSlugs: ['fino-premium-touch-mask']
+      },
+      {
+        heading: '3. When to Pick Shiseido Tsubaki Premium EX Hair Mask',
+        content: 'Choose Tsubaki if heavier masks flatten your crown or leave your scalp feeling oily by day two. Tsubaki uses Shiseido’s zero-wait penetration technology with pure Japanese red camellia oil so you can apply, comb through, and rinse immediately for bouncy gloss.',
+        recommendedProductSlugs: ['tsubaki-hair-mask']
+      },
+      {
+        heading: '4. Can You Use Both in Your Weekly Routine?',
+        content: 'Yes. Many J-Beauty enthusiasts alternate Tsubaki mid-week for quick 2-minute shine and use Fino on Sundays for an intensive 10-minute repair mask—pairing mid-lengths with &honey oil on humid days.',
+        recommendedProductSlugs: ['fino-premium-touch-mask', 'tsubaki-hair-mask', 'honey-melty-hair-pack']
+      }
+    ]
+  },
+  'buy-authentic-japanese-beauty-products-india': {
+    slug: 'buy-authentic-japanese-beauty-products-india',
+    title: 'Where to Buy Authentic Japanese Beauty Products in India + Batch Code Guide | Konichiwa Mart',
+    metaDescription: 'Avoid counterfeit J-Beauty in India. Learn how to check Japanese skincare batch codes, packaging seals, and order 100% authentic Japanese beauty products directly from Konichiwa Mart Mumbai.',
+    h1: 'How to Buy Authentic Japanese Beauty Products in India (Authenticity & Batch Code Guide)',
+    excerpt: 'With counterfeit Japanese sunscreens and hair masks circulating on unverified marketplaces, here is a clear checklist to verify genuine Japan-market imports before they touch your skin.',
+    readTime: '6 min read',
+    publishedDate: '2026-11-26',
+    updatedDate: '2026-11-26',
+    author: 'Konichiwa Mart Editorial Team',
+    category: 'Authenticity & Buying Guide',
+    relatedCategorySlug: 'japanese-beauty-products',
+    relatedBrandSlugs: ['shiseido', 'biore', 'senka', 'melano-cc', 'keana-nadeshiko'],
+    comparisonTable: {
+      caption: 'Quick Authenticity Checklist for Japanese Beauty Imports in India',
+      headers: ['Verification Point', 'Authentic Japan-Market Product', 'Common Counterfeit Red Flag'],
+      rows: [
+        ['JAN Barcode Prefix', 'Starts with 45 or 49 (Japan country code)', 'Missing barcode or mismatched blurry print'],
+        ['Batch Code Embossing', 'Clean laser-etched or crimped code on tube seam / tub base', 'Printed directly as flat ink on the paper label'],
+        ['Typography & Kanji', 'Sharp, properly spaced Japanese Kanji & Katakana print', 'Blurry fonts, grammar typos, or missing manufacturer address'],
+        ['Texture & Fragrance', 'Signature subtle clean scent; consistent micro-foam or watery gel', 'Harsh chemical smell, separated oil layer, or chalky residue']
+      ]
+    },
+    sections: [
+      {
+        heading: '1. Why Direct Japanese Imports Matter in India',
+        content: 'Japanese beauty brands like Shiseido, Kao (Bioré), Rohto (Hada Labo & Melano CC), and Ishizawa Lab (Keana Nadeshiko) formulate strict domestic Japan-market batches with fresher UV filters and stabilized actives. Konichiwa Mart (KonichiwaMart) sources directly from Japan and dispatches from Andheri East, Mumbai with zero grey-market intermediaries.',
+        recommendedProductSlugs: ['biore-uv-aqua-rich-sunscreen', 'senka-perfect-whip']
+      },
+      {
+        heading: '2. Understanding Japanese Batch Codes vs. Expiry Dates',
+        content: 'Under Japan’s Pharmaceutical and Medical Device Act, cosmetics that remain stable for over 3 years unopened are not required to print an explicit expiry date on the outer box. Instead, authentic Japanese products carry an embossed manufacturer batch code (such as Shiseido’s 4-to-5 character alphanumeric stamp) used to verify fresh production.',
+        recommendedProductSlugs: ['fino-premium-touch-mask', 'keana-rice-mask']
+      },
+      {
+        heading: '3. Safe Shipping & Buyer Protection Across India',
+        content: 'Every order from Konichiwa Mart ships in protective cushioning from Mumbai with tracked 5–7 business day pan-India delivery (₹150 flat shipping below ₹1,500; free shipping at ₹1,500 and above) and a 7-day damage or incorrect-item return guarantee.',
+        recommendedProductSlugs: ['melano-cc-brightening-toner', 'capsule-serum-vitamin-c']
+      }
+    ]
+  },
+  'j-beauty-vs-k-beauty-indian-skin': {
+    slug: 'j-beauty-vs-k-beauty-indian-skin',
+    title: 'J-Beauty vs K-Beauty: Which Skincare Routine Works Better for Indian Skin? | Konichiwa Mart',
+    metaDescription: 'Compare Japanese beauty products (J-Beauty) vs Korean skincare (K-Beauty) for humid Indian climates, sensitive skin barriers, pigmentation, and daily sunscreen comfort.',
+    h1: 'Japanese Beauty (J-Beauty) vs. K-Beauty: What Works Best for Indian Skin & Humidity?',
+    excerpt: 'Both Japanese and Korean skincare deliver impressive results, yet J-Beauty’s minimalist 4-step philosophy, weightless UV gels, and barrier-first actives solve everyday Indian skin concerns with less layering.',
+    readTime: '5 min read',
+    publishedDate: '2026-11-26',
+    updatedDate: '2026-11-26',
+    author: 'Konichiwa Mart Editorial Team',
+    category: 'Skincare Education',
+    relatedCategorySlug: 'japanese-beauty-products',
+    relatedBrandSlugs: ['hada-labo', 'biore', 'senka', 'melano-cc', 'lululun'],
+    comparisonTable: {
+      caption: 'J-Beauty vs. K-Beauty for Indian Weather & Daily Consistency',
+      headers: ['Dimension', 'Japanese Beauty (J-Beauty)', 'Korean Beauty (K-Beauty)'],
+      rows: [
+        ['Routine Philosophy', 'Minimalist 3–4 steps focused on prevention & barrier stability', 'Trend-driven 6–10 steps with frequent seasonal launches'],
+        ['Ideal Skin Finish', 'Mochi-Hada (soft, plump, calm, balanced matte-dewy)', 'Glass Skin (high-shine, multi-layered dewy glow)'],
+        ['Humid Climate Comfort', 'Water-light lotions & quick-dry PA++++ UV gels prevent sweat congestion', 'Richer ampoules & creams can feel heavy in peak Indian summer'],
+        ['Formulation Longevity', 'Decades-tested heritage formulas backed by pharmaceutical R&D', 'Rapidly evolving botanical & fermented trend actives']
+      ]
+    },
+    sections: [
+      {
+        heading: '1. Less Layering, Higher Consistency in Indian Heat',
+        content: 'In cities like Mumbai, Delhi, Bengaluru, and Chennai, heavy multi-step routines often lead to clogged pores and sunscreen pilling. Japanese beauty products simplify your daily regimen into four breathable steps: micro-dense foam cleansing, watery hydrating lotion, one targeted treatment, and weightless SPF50+ PA++++ sun protection.',
+        recommendedProductSlugs: ['senka-perfect-whip', 'biore-uv-aqua-rich-sunscreen']
+      },
+      {
+        heading: '2. Pharmaceutical-Grade Brightening for Indian Hyperpigmentation',
+        content: 'Japanese pharmaceutical houses like Rohto lead globally in stabilizing pure Vitamin C (Melano CC) and multi-molecular hyaluronic acid (Hada Labo) without heavy fragrance or essential oils—reducing post-acne dark spots while keeping reactive skin calm.',
+        recommendedProductSlugs: ['melano-cc-brightening-toner', 'capsule-serum-vitamin-c']
+      },
+      {
+        heading: '3. Start Your Authentic J-Beauty Routine Today',
+        content: 'Whether you want to replace one heavy step—like switching to a zero-white-cast Japanese sunscreen or adding a weekly Japanese rice sheet mask—Konichiwa Mart carries curated Japan-market bestsellers ready to ship across India.',
+        recommendedProductSlugs: ['keana-rice-mask', 'lululun-pure-everys-pink']
       }
     ]
   }

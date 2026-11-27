@@ -76,14 +76,25 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Product Image Container with floating Wishlist & Admin Edit Button */}
       <div className="relative aspect-square w-full rounded-xl overflow-hidden mb-2 sm:mb-3 bg-white dark:bg-zinc-950 border border-slate-200/80 dark:border-zinc-800 flex items-center justify-center p-2.5 sm:p-4 group-hover:border-pink-200 dark:group-hover:border-pink-500/30 transition-colors shadow-2xs">
         <img
-          src={product.image}
-          alt={product.title}
+          src={
+            product.image === '/products/derma-laser-retinol.png'
+              ? '/products/derma-laser-retinol.webp'
+              : product.image === '/products/keana-rice-mask.png'
+                ? '/products/keana-rice-mask.webp'
+                : product.image === '/products/lululun-clear.jpg'
+                  ? '/products/lululun-clear.webp'
+                  : product.image
+          }
+          alt={`${product.title} — Authentic Japanese Beauty Product at Konichiwa Mart India`}
           className="w-full h-full object-contain filter drop-shadow-[0_4px_12px_rgba(15,23,42,0.10)] transition-transform duration-300 group-hover:scale-105"
           referrerPolicy="no-referrer"
           loading="lazy"
+          decoding="async"
           onError={(e) => {
             const target = e.currentTarget;
-            if (target.src !== '/products/keana-rice-mask.png') {
+            if (target.src.endsWith('.webp') && product.image) {
+              target.src = product.image;
+            } else if (target.src !== '/products/keana-rice-mask.png') {
               target.src = '/products/keana-rice-mask.png';
             }
           }}

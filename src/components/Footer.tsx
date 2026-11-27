@@ -79,7 +79,7 @@ export const Footer: React.FC<FooterProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
-              Direct Japanese Skincare Import Dispensary. Delivering 100% authentic, factory-sealed skincare essentials directly from Japan.
+              Konichiwa Mart (KonichiwaMart) — India&apos;s direct Japanese beauty products &amp; J-Beauty skincare import dispensary. 100% authentic, factory-sealed Japanese essentials shipped from Mumbai across India.
             </p>
           </div>
 
@@ -143,7 +143,7 @@ export const Footer: React.FC<FooterProps> = ({
         </div>
 
         {/* SEO Internal Linking Directory: Crawlable Collections, Brands & Guides */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 pt-2 pb-6 border-b border-slate-200/60 dark:border-zinc-800/80 text-left">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-2 pb-6 border-b border-slate-200/60 dark:border-zinc-800/80 text-left">
           
           {/* Japanese Skincare Categories */}
           <div className="space-y-2">
@@ -151,6 +151,20 @@ export const Footer: React.FC<FooterProps> = ({
               Japanese Categories
             </h3>
             <ul className="space-y-1.5 text-[11px] list-none p-0 m-0">
+              <li>
+                <a
+                  href="/collections/japanese-beauty-products"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && onNavigateCategory) {
+                      e.preventDefault();
+                      onNavigateCategory('japanese-beauty-products');
+                    }
+                  }}
+                  className="font-semibold text-pink-600 dark:text-pink-400 hover:underline transition-colors"
+                >
+                  All Japanese Beauty Products
+                </a>
+              </li>
               <li>
                 <a
                   href="/collections/sunscreen"
@@ -433,6 +447,48 @@ export const Footer: React.FC<FooterProps> = ({
                   className="hover:text-pink-600 dark:hover:text-pink-400 transition-colors"
                 >
                   How to Use Japanese Hair Masks
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/guides/fino-vs-tsubaki-hair-mask-india"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && onNavigateGuide) {
+                      e.preventDefault();
+                      onNavigateGuide('fino-vs-tsubaki-hair-mask-india');
+                    }
+                  }}
+                  className="hover:text-pink-600 dark:hover:text-pink-400 transition-colors"
+                >
+                  Fino vs Tsubaki Hair Mask India
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/guides/buy-authentic-japanese-beauty-products-india"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && onNavigateGuide) {
+                      e.preventDefault();
+                      onNavigateGuide('buy-authentic-japanese-beauty-products-india');
+                    }
+                  }}
+                  className="hover:text-pink-600 dark:hover:text-pink-400 transition-colors"
+                >
+                  How to Buy Authentic Japanese Beauty Products
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/guides/j-beauty-vs-k-beauty-indian-skin"
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && onNavigateGuide) {
+                      e.preventDefault();
+                      onNavigateGuide('j-beauty-vs-k-beauty-indian-skin');
+                    }
+                  }}
+                  className="hover:text-pink-600 dark:hover:text-pink-400 transition-colors"
+                >
+                  J-Beauty vs K-Beauty for Indian Skin
                 </a>
               </li>
             </ul>

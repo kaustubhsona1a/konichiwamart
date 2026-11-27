@@ -1,6 +1,7 @@
 import { PRODUCTS } from '../data/products';
 import { 
   CANONICAL_SITE_URL, 
+  HOMEPAGE_FAQS,
   SEO_CATEGORIES, 
   SEO_BRANDS, 
   SEO_GUIDES,
@@ -20,6 +21,7 @@ import {
   generateBreadcrumbJsonLd,
   generateCollectionPageJsonLd,
   generateGuideJsonLd,
+  generateFaqPageJsonLd,
   inferBrandFromProduct,
   findProductBySlug,
   mergeCatalogProducts,
@@ -312,7 +314,7 @@ export function resolveSeoPayload(urlPath: string, liveProducts: Product[] = [])
         if (slug === 'serum') return cat.includes('serum');
         if (slug === 'face-mask') return cat.includes('mask');
         if (slug === 'hair-care') return cat.includes('hair');
-        if (slug === 'skincare') return true;
+        if (slug === 'skincare' || slug === 'japanese-beauty-products') return true;
         return cat.includes(slug);
       });
 
@@ -561,6 +563,25 @@ export function resolveSeoPayload(urlPath: string, liveProducts: Product[] = [])
             `).join('')}
           </div>
 
+          ${guideInfo.comparisonTable ? `
+          <section class="guide-comparison-table">
+            ${guideInfo.comparisonTable.caption ? `<h2>${escapeHtml(guideInfo.comparisonTable.caption)}</h2>` : ''}
+            <table>
+              <thead>
+                <tr>
+                  ${guideInfo.comparisonTable.headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}
+                </tr>
+              </thead>
+              <tbody>
+                ${guideInfo.comparisonTable.rows.map(row => `
+                  <tr>
+                    ${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </section>` : ''}
+
           ${matchedProducts.length > 0 ? `
           <section class="guide-recommended-products">
             <h2>Recommended Japanese Skincare Products in this Guide</h2>
@@ -665,36 +686,37 @@ export function resolveSeoPayload(urlPath: string, liveProducts: Product[] = [])
   }
 
   // 6. DEFAULT HOMEPAGE: /
-  const homeTitle = 'Konichiwa Mart | Authentic Japanese Skincare & Cosmetics India';
-  const homeDesc = 'Shop 100% authentic Japanese skincare, sunscreens, serums & cosmetics in India. Direct Japanese imports: Hada Labo, Bioré, LuLuLun, Melano CC, Senka & Fino with fast shipping.';
+  const homeTitle = 'Konichiwa Mart (KonichiwaMart) | Buy Authentic Japanese Beauty Products in India';
+  const homeDesc = 'Shop 100% authentic Japanese beauty products & Japanese skincare in India at Konichiwa Mart (KonichiwaMart). Direct Japan imports of Shiseido Fino, Tsubaki, Senka, Bioré UV, Hada Labo & Melano CC with fast Mumbai dispatch.';
   const homeCanonical = `${CANONICAL_SITE_URL}/`;
 
   const homeCrawlerHtml = `
     <main class="seo-crawler-page">
-      <h1>Konichiwa Mart – Authentic Japanese Skincare & Cosmetics India</h1>
-      <p>Direct Japanese imports of verified Japanese beauty essentials: sunscreens, face washes, multi-weight hyaluronic lotions, and hair masks.</p>
+      <h1>Konichiwa Mart (KonichiwaMart) – Buy Authentic Japanese Beauty Products in India</h1>
+      <p>Konichiwa Mart is India’s independent Mumbai-based Japanese beauty dispensary for 100% authentic Japanese beauty products, J-Beauty skincare, sunscreens, hair masks, cleansers, and cosmetics imported directly from Japan.</p>
 
       <section class="seo-collections-nav">
-        <h2>Shop by Japanese Skincare Collection</h2>
+        <h2>Shop Japanese Beauty Products by Collection</h2>
         <ul>
+          <li><a href="/collections/japanese-beauty-products">All Authentic Japanese Beauty Products in India</a></li>
           <li><a href="/collections/sunscreen">Authentic Japanese Sunscreens (SPF50+ PA++++)</a></li>
           <li><a href="/collections/face-wash">Japanese Cleansers & Face Washes (Micro-Dense Foam)</a></li>
           <li><a href="/collections/toner">Hydrating Toners & Conditioning Lotions (Hyaluronic Acid & Vit C)</a></li>
           <li><a href="/collections/serum">Japanese Serums & Fresh Micro-Capsules</a></li>
           <li><a href="/collections/face-mask">Japanese Sheet Masks (100% Domestic Rice & Laser Delivery)</a></li>
-          <li><a href="/collections/hair-care">Japanese Hair Masks & Deep Treatments</a></li>
+          <li><a href="/collections/hair-care">Japanese Hair Masks & Deep Treatments (Fino, Tsubaki &amp; &amp;honey)</a></li>
         </ul>
       </section>
 
       <section class="seo-brands-nav">
-        <h2>Authentic Japanese Brands</h2>
+        <h2>Authentic Japanese Beauty Brands</h2>
         <ul>
           <li><a href="/brands/senka">Senka by Shiseido</a></li>
           <li><a href="/brands/biore">Bioré UV & Skincare</a></li>
           <li><a href="/brands/hada-labo">Hada Labo Rohto</a></li>
           <li><a href="/brands/melano-cc">Melano CC Vitamin C</a></li>
           <li><a href="/brands/fino">Fino Premium Touch</a></li>
-          <li><a href="/brands/honey">&honey Organic Moisture</a></li>
+          <li><a href="/brands/honey">&amp;honey Organic Moisture</a></li>
           <li><a href="/brands/keana-nadeshiko">Keana Nadeshiko Rice Care</a></li>
           <li><a href="/brands/quality-1st">Quality 1st Derma Laser</a></li>
           <li><a href="/brands/lululun">LuLuLun Daily Face Masks</a></li>
@@ -707,14 +729,14 @@ export function resolveSeoPayload(urlPath: string, liveProducts: Product[] = [])
       </section>
 
       <section class="seo-guides-nav">
-        <h2>Helpful Japanese Skincare &amp; Beauty Guides</h2>
+        <h2>Japanese Beauty &amp; Skincare Guides for India</h2>
         <ul>
           ${Object.values(SEO_GUIDES).map(g => `<li><a href="/guides/${g.slug}">${escapeHtml(g.h1)}</a> – ${escapeHtml(g.excerpt)}</li>`).join('')}
         </ul>
       </section>
 
       <section class="seo-products-nav">
-        <h2>Featured Japanese Skincare Products in India</h2>
+        <h2>Featured Japanese Beauty Products in India</h2>
         <ul>
           ${allProducts.filter(Boolean).map(p => `
             <li>
@@ -722,6 +744,16 @@ export function resolveSeoPayload(urlPath: string, liveProducts: Product[] = [])
             </li>
           `).join('')}
         </ul>
+      </section>
+
+      <section class="seo-faq-section">
+        <h2>Frequently Asked Questions About Konichiwa Mart &amp; Japanese Beauty Products</h2>
+        ${HOMEPAGE_FAQS.map(faq => `
+          <div>
+            <h3>${escapeHtml(faq.question)}</h3>
+            <p>${escapeHtml(faq.answer)}</p>
+          </div>
+        `).join('')}
       </section>
     </main>
   `;
@@ -732,6 +764,7 @@ export function resolveSeoPayload(urlPath: string, liveProducts: Product[] = [])
     homeCanonical,
     allProducts.filter(Boolean).slice(0, 24)
   );
+  const homeFaqJsonLd = generateFaqPageJsonLd(HOMEPAGE_FAQS);
 
   return {
     title: homeTitle,
@@ -739,8 +772,8 @@ export function resolveSeoPayload(urlPath: string, liveProducts: Product[] = [])
     canonicalUrl: homeCanonical,
     ogImage: `${CANONICAL_SITE_URL}/konichiwalaptopbackground.png`,
     ogType: 'website',
-    jsonLd: [orgSchema, webSiteSchema, homeCollectionJsonLd],
-    h1: 'Konichiwa Mart – Authentic Japanese Skincare & Cosmetics India',
+    jsonLd: [orgSchema, webSiteSchema, homeCollectionJsonLd, homeFaqJsonLd],
+    h1: 'Konichiwa Mart (KonichiwaMart) – Buy Authentic Japanese Beauty Products in India',
     crawlerHtml: homeCrawlerHtml,
     status: 200
   };

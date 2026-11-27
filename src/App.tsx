@@ -64,10 +64,12 @@ import { TrackOrderModal } from './components/TrackOrderModal';
 import { CategorySeoBanner } from './components/CategorySeoBanner';
 import { BrandLandingPage } from './components/BrandLandingPage';
 import { GuideArticlePage } from './components/GuideArticlePage';
+import { StorefrontSeoHub } from './components/StorefrontSeoHub';
 import { 
   SEO_CATEGORIES, 
   SEO_BRANDS, 
   SEO_GUIDES, 
+  HOMEPAGE_FAQS,
   CANONICAL_SITE_URL 
 } from './data/seoContent';
 import { 
@@ -79,6 +81,7 @@ import {
   generateOrganizationJsonLd,
   generateWebSiteJsonLd,
   generateBreadcrumbJsonLd,
+  generateFaqPageJsonLd,
   inferBrandFromProduct,
   updateClientSeoMetadata,
   findProductBySlug,
@@ -822,7 +825,11 @@ export default function App() {
         setActiveGuideSlug(null);
         setCurrentPage('store');
         const catInfo = SEO_CATEGORIES[slug];
-        setSelectedCategory(catInfo.name as ProductCategory);
+        setSelectedCategory(
+          slug === 'japanese-beauty-products' || slug === 'skincare'
+            ? 'All'
+            : (catInfo.name as ProductCategory)
+        );
         updateClientSeoMetadata({
           title: catInfo.title,
           description: catInfo.metaDescription,
@@ -975,14 +982,18 @@ export default function App() {
     setActiveBrandSlug(null);
     setActiveGuideSlug(null);
     setActiveCategorySlug(null);
-    const homeTitle = 'Konichiwa Mart | Authentic Japanese Skincare & Cosmetics India';
+    const homeTitle = 'Konichiwa Mart (KonichiwaMart) | Buy Authentic Japanese Beauty Products in India';
     updateClientSeoMetadata({
       title: homeTitle,
-      description: 'Shop 100% authentic Japanese skincare, sunscreens, serums & cosmetics in India. Direct Japanese imports: Hada Labo, Bioré, LuLuLun, Melano CC, Senka & Fino with fast shipping.',
+      description: 'Shop 100% authentic Japanese beauty products, J-Beauty skincare, PA++++ sunscreens & hair masks online in India at Konichiwa Mart. Direct Japan imports: Shiseido Fino, Tsubaki, Bioré, Hada Labo, Senka, Melano CC & Keana Rice.',
       canonicalUrl: `${CANONICAL_SITE_URL}/`,
       ogImage: `${CANONICAL_SITE_URL}/konichiwalaptopbackground.png`,
       ogType: 'website',
-      jsonLd: [generateOrganizationJsonLd(), generateWebSiteJsonLd()]
+      jsonLd: [
+        generateOrganizationJsonLd(),
+        generateWebSiteJsonLd(),
+        generateFaqPageJsonLd(HOMEPAGE_FAQS)
+      ]
     });
     trackPageView(homeTitle, cleanPath);
   };
@@ -1082,7 +1093,11 @@ export default function App() {
     setCurrentPage('store');
     const catInfo = SEO_CATEGORIES[slug];
     if (catInfo) {
-      setSelectedCategory(catInfo.name as ProductCategory);
+      setSelectedCategory(
+        slug === 'japanese-beauty-products' || slug === 'skincare'
+          ? 'All'
+          : (catInfo.name as ProductCategory)
+      );
       try {
         window.history.pushState(null, '', `/collections/${slug}`);
       } catch {}
@@ -1176,12 +1191,16 @@ export default function App() {
       window.history.pushState(null, '', '/');
     } catch {}
     updateClientSeoMetadata({
-      title: 'Konichiwa Mart | Authentic Japanese Skincare & Cosmetics India',
-      description: 'Shop 100% authentic Japanese skincare, sunscreens, serums & cosmetics in India. Direct Japanese imports: Hada Labo, Bioré, LuLuLun, Melano CC, Senka & Fino with fast shipping.',
+      title: 'Konichiwa Mart (KonichiwaMart) | Buy Authentic Japanese Beauty Products in India',
+      description: 'Shop 100% authentic Japanese beauty products, J-Beauty skincare, PA++++ sunscreens & hair masks online in India at Konichiwa Mart. Direct Japan imports: Shiseido Fino, Tsubaki, Bioré, Hada Labo, Senka, Melano CC & Keana Rice.',
       canonicalUrl: `${CANONICAL_SITE_URL}/`,
       ogImage: `${CANONICAL_SITE_URL}/konichiwalaptopbackground.png`,
       ogType: 'website',
-      jsonLd: [generateOrganizationJsonLd(), generateWebSiteJsonLd()]
+      jsonLd: [
+        generateOrganizationJsonLd(),
+        generateWebSiteJsonLd(),
+        generateFaqPageJsonLd(HOMEPAGE_FAQS)
+      ]
     });
     setTimeout(() => {
       const el = document.getElementById('collection');
@@ -2314,7 +2333,7 @@ export default function App() {
               : 'opacity-[0.24] dark:opacity-[0.36] dark:brightness-[0.85] dark:contrast-[1.10]'
           }`}
           style={{
-            backgroundImage: `url(${siteSettings.backgroundImageUrl || siteSettings.heroBannerUrl || '/konichiwalaptopbackground.png'})`,
+            backgroundImage: `url(${siteSettings.backgroundImageUrl || siteSettings.heroBannerUrl || '/konichiwalaptopbackground.webp'})`,
           }}
         />
         {/* Mobile Background Layout */}
@@ -2327,7 +2346,7 @@ export default function App() {
               : 'opacity-[0.24] dark:opacity-[0.36] dark:brightness-[0.85] dark:contrast-[1.10]'
           }`}
           style={{
-            backgroundImage: `url(${siteSettings.mobileBackgroundImageUrl || siteSettings.mobileHeroBannerUrl || '/konichiwamobilebg.png'})`,
+            backgroundImage: `url(${siteSettings.mobileBackgroundImageUrl || siteSettings.mobileHeroBannerUrl || '/konichiwamobilebg.webp'})`,
           }}
         />
         {/* Soft Japanese paper tone in light mode / subtle velvet black tint in dark mode */}
@@ -2451,7 +2470,7 @@ export default function App() {
               isWishlisted={isWishlisted}
               onApplyCoupon={() => setIsCartOpen(true)}
               customBannerUrl={siteSettings.heroBannerUrl}
-              customMobileBannerUrl={siteSettings.mobileHeroBannerUrl || '/konichiwamobilebg.png'}
+              customMobileBannerUrl={siteSettings.mobileHeroBannerUrl || '/konichiwamobilebg.webp'}
               customVideoUrl={siteSettings.heroVideoUrl}
               customMobileVideoUrl={siteSettings.heroMobileVideoUrl}
               heroMediaType={siteSettings.heroMediaType || 'image'}
@@ -2477,7 +2496,7 @@ export default function App() {
             <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left">
               <div>
                 {!activeCategorySlug && !inspectProduct && (
-                  <h1 className="sr-only">Konichiwa Mart – Authentic Japanese Skincare &amp; Cosmetics India</h1>
+                  <h1 className="sr-only">Konichiwa Mart (KonichiwaMart) – Buy Authentic Japanese Beauty Products in India</h1>
                 )}
                 <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
                   Our Collection
@@ -2607,6 +2626,15 @@ export default function App() {
             reels={reels}
             onOpenReelsManager={() => handleRequestAdminAccess('reels')}
           />
+
+          {/* 5. VISIBLE STOREFRONT SEO EDITORIAL HUB, BRAND DIRECTORY & FAQ ACCORDION */}
+          {!activeCategorySlug && (
+            <StorefrontSeoHub
+              onNavigateCategory={handleNavigateCategory}
+              onNavigateBrand={handleNavigateBrand}
+              onNavigateGuide={handleNavigateGuide}
+            />
+          )}
         </>
       )}
 

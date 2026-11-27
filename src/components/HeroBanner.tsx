@@ -45,13 +45,13 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   const isExternalGithub = (url?: string | null) =>
     Boolean(url && (url.includes('raw.githubusercontent.com') || url.includes('github.com')));
 
-  // Stored or served banner image
+  // Stored or served banner image (defaults to compressed WebP for fast LCP Core Web Vitals)
   const [internalBannerUrl, setInternalBannerUrl] = useState<string>(() => {
     try {
       const stored = localStorage.getItem('km_hero_banner_data');
       if (stored && !stored.includes('mobile') && !isExternalGithub(stored)) return stored;
     } catch {}
-    return '/konichiwalaptopbackground.png';
+    return '/konichiwalaptopbackground.webp';
   });
 
   const [internalMobileBannerUrl, setInternalMobileBannerUrl] = useState<string>(() => {
@@ -59,17 +59,27 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       const stored = localStorage.getItem('km_hero_mobile_banner_data');
       if (stored && !stored.includes('laptop') && !isExternalGithub(stored)) return stored;
     } catch {}
-    return '/konichiwamobilebg.png';
+    return '/konichiwamobilebg.webp';
   });
 
-  // Strict separation: laptop banner never falls back to mobile image, strictly domain assets
-  const bannerUrl = (customBannerUrl && !customBannerUrl.includes('mobile') && !isExternalGithub(customBannerUrl))
-    ? customBannerUrl
-    : ((internalBannerUrl && !internalBannerUrl.includes('mobile') && !isExternalGithub(internalBannerUrl)) ? internalBannerUrl : '/konichiwalaptopbackground.png');
+  const preferWebpAsset = (url?: string) => {
+    if (!url) return url;
+    if (url === '/konichiwalaptopbackground.png') return '/konichiwalaptopbackground.webp';
+    if (url === '/konichiwamobilebg.png') return '/konichiwamobilebg.webp';
+    return url;
+  };
 
-  const mobileBannerUrl = (customMobileBannerUrl && !customMobileBannerUrl.includes('laptop') && !isExternalGithub(customMobileBannerUrl))
-    ? customMobileBannerUrl
-    : ((internalMobileBannerUrl && !internalMobileBannerUrl.includes('laptop') && !isExternalGithub(internalMobileBannerUrl)) ? internalMobileBannerUrl : '/konichiwamobilebg.png');
+  // Strict separation: laptop banner never falls back to mobile image, strictly domain assets
+  const resolvedCustomBanner = preferWebpAsset(customBannerUrl);
+  const resolvedCustomMobile = preferWebpAsset(customMobileBannerUrl);
+
+  const bannerUrl = (resolvedCustomBanner && !resolvedCustomBanner.includes('mobile') && !isExternalGithub(resolvedCustomBanner))
+    ? resolvedCustomBanner
+    : ((internalBannerUrl && !internalBannerUrl.includes('mobile') && !isExternalGithub(internalBannerUrl)) ? preferWebpAsset(internalBannerUrl) || '/konichiwalaptopbackground.webp' : '/konichiwalaptopbackground.webp');
+
+  const mobileBannerUrl = (resolvedCustomMobile && !resolvedCustomMobile.includes('laptop') && !isExternalGithub(resolvedCustomMobile))
+    ? resolvedCustomMobile
+    : ((internalMobileBannerUrl && !internalMobileBannerUrl.includes('laptop') && !isExternalGithub(internalMobileBannerUrl)) ? preferWebpAsset(internalMobileBannerUrl) || '/konichiwamobilebg.webp' : '/konichiwamobilebg.webp');
 
   const setBannerUrl = setInternalBannerUrl;
 
@@ -96,20 +106,32 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
         {/* Desktop / Laptop Layout: strictly displayed on desktop/laptop (>= 640px) */}
         <img
           src={bannerUrl}
-          alt="Konichiwa Mart - Japanese Beauty, Made for You"
+          alt="Konichiwa Mart (KonichiwaMart) - Buy Authentic Japanese Beauty Products & Skincare in India"
           loading="eager"
           fetchPriority="high"
-          decoding="sync"
+          decoding="async"
+          onError={(e) => {
+            const target = e.currentTarget;
+            if (target.src.endsWith('.webp')) {
+              target.src = '/konichiwalaptopbackground.png';
+            }
+          }}
           className="hidden sm:block absolute inset-0 w-full h-full object-cover object-center select-none brightness-[0.98] contrast-[1.01] dark:brightness-[0.78] dark:contrast-[1.05]"
         />
 
         {/* Mobile Layout: strictly displayed on mobile devices (< 640px) */}
         <img
           src={mobileBannerUrl}
-          alt="Konichiwa Mart - Japanese Beauty, Made for You"
+          alt="Konichiwa Mart (KonichiwaMart) - Authentic Japanese Beauty Products in India"
           loading="eager"
           fetchPriority="high"
-          decoding="sync"
+          decoding="async"
+          onError={(e) => {
+            const target = e.currentTarget;
+            if (target.src.endsWith('.webp')) {
+              target.src = '/konichiwamobilebg.png';
+            }
+          }}
           className="block sm:hidden absolute inset-0 w-full h-full object-cover object-center select-none brightness-[0.98] contrast-[1.01] dark:brightness-[0.78] dark:contrast-[1.05]"
         />
 

@@ -123,6 +123,50 @@ export const GuideArticlePage: React.FC<GuideArticlePageProps> = ({
 
       {/* Article Body */}
       <div className="space-y-8 prose dark:prose-invert max-w-none text-slate-700 dark:text-zinc-300">
+        {guide.comparisonTable && (
+          <section className="not-prose space-y-3">
+            {guide.comparisonTable.caption && (
+              <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 dark:text-zinc-100">
+                {guide.comparisonTable.caption}
+              </h2>
+            )}
+            <div className="overflow-x-auto rounded-2xl border border-slate-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-zinc-800 bg-[#FAF0F2]/70 dark:bg-zinc-900/90">
+                    {guide.comparisonTable.headers.map((header, idx) => (
+                      <th
+                        key={idx}
+                        className="py-3.5 px-4 font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap"
+                      >
+                        {header}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70 dark:divide-zinc-800">
+                  {guide.comparisonTable.rows.map((row, rIdx) => (
+                    <tr key={rIdx} className="hover:bg-rose-50/30 dark:hover:bg-zinc-800/40 transition-colors">
+                      {row.map((cell, cIdx) => (
+                        <td
+                          key={cIdx}
+                          className={`py-3.5 px-4 align-top leading-relaxed tabular-nums ${
+                            cIdx === 0
+                              ? 'font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap'
+                              : 'text-slate-600 dark:text-zinc-300'
+                          }`}
+                        >
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
         {guide.sections.map((section, idx) => (
           <section key={idx} className="space-y-3">
             <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 dark:text-zinc-100">

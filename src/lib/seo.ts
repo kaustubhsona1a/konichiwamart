@@ -1,12 +1,14 @@
 import { Product, Review } from '../types';
 import { 
-  CANONICAL_SITE_URL, 
+  CANONICAL_SITE_URL,
+  BRAND_ENTITY_CONFIG,
   SEO_CATEGORIES, 
   SEO_BRANDS, 
   SEO_GUIDES,
   SeoCategoryInfo,
   SeoBrandInfo,
-  SeoGuideInfo
+  SeoGuideInfo,
+  SeoFaqItem
 } from '../data/seoContent';
 
 /**
@@ -550,14 +552,16 @@ export function generateProductJsonLd(product: Product, reviews?: Review[]): Rec
 }
 
 /**
- * Organization Schema for Konichiwa Mart
+ * Organization & OnlineStore Schema for Konichiwa Mart (Mumbai, India)
+ * Includes alternateName, sameAs social citations, and contactPoint for brand entity disambiguation
  */
 export function generateOrganizationJsonLd(): Record<string, any> {
   return {
     '@context': 'https://schema.org',
     '@type': ['Organization', 'OnlineStore'],
     '@id': `${CANONICAL_SITE_URL}/#organization`,
-    'name': 'Konichiwa Mart',
+    'name': BRAND_ENTITY_CONFIG.name,
+    'alternateName': BRAND_ENTITY_CONFIG.alternateNames,
     'url': CANONICAL_SITE_URL,
     'logo': {
       '@type': 'ImageObject',
@@ -566,9 +570,10 @@ export function generateOrganizationJsonLd(): Record<string, any> {
       'height': '512'
     },
     'image': `${CANONICAL_SITE_URL}/konichiwalaptopbackground.png`,
-    'description': 'Premier boutique destination in India for 100% authentic Japanese skincare, sunscreens, serums, and cosmetics imported directly from Japan.',
-    'email': 'info@konichiwamart.com',
-    'telephone': '+91-91523-53737',
+    'description': 'Independent Mumbai-based online store in India for 100% authentic Japanese beauty products, Japanese skincare, sunscreens, serums, hair masks, and cosmetics imported directly from Japan.',
+    'email': BRAND_ENTITY_CONFIG.email,
+    'telephone': BRAND_ENTITY_CONFIG.telephone,
+    'sameAs': BRAND_ENTITY_CONFIG.sameAs,
     'currenciesAccepted': 'INR',
     'paymentAccepted': 'Credit Card, Debit Card, NetBanking, UPI, Cash on Delivery',
     'priceRange': '₹₹',
@@ -576,26 +581,39 @@ export function generateOrganizationJsonLd(): Record<string, any> {
       '@type': 'Country',
       'name': 'India'
     },
+    'contactPoint': {
+      '@type': 'ContactPoint',
+      'telephone': BRAND_ENTITY_CONFIG.telephone,
+      'email': BRAND_ENTITY_CONFIG.email,
+      'contactType': 'customer service',
+      'areaServed': 'IN',
+      'availableLanguage': ['English', 'Hindi']
+    },
     'address': {
       '@type': 'PostalAddress',
-      'streetAddress': "Car's Empire, Sardar Vallabhai Patel Rd, opp. Model Town, near Punjab & Maharashtra Bank, MMRDA Colony, Andheri East",
-      'addressLocality': 'Mumbai',
-      'addressRegion': 'Maharashtra',
-      'postalCode': '400093',
-      'addressCountry': 'IN'
+      'streetAddress': BRAND_ENTITY_CONFIG.address.streetAddress,
+      'addressLocality': BRAND_ENTITY_CONFIG.address.addressLocality,
+      'addressRegion': BRAND_ENTITY_CONFIG.address.addressRegion,
+      'postalCode': BRAND_ENTITY_CONFIG.address.postalCode,
+      'addressCountry': BRAND_ENTITY_CONFIG.address.addressCountry
     }
   };
 }
 
 /**
- * WebSite Schema with real search action
+ * WebSite Schema with real search action & alternate brand names
  */
 export function generateWebSiteJsonLd(): Record<string, any> {
   return {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
-    'name': 'Konichiwa Mart',
+    '@id': `${CANONICAL_SITE_URL}/#website`,
+    'name': BRAND_ENTITY_CONFIG.name,
+    'alternateName': BRAND_ENTITY_CONFIG.alternateNames,
     'url': CANONICAL_SITE_URL,
+    'publisher': {
+      '@id': `${CANONICAL_SITE_URL}/#organization`
+    },
     'potentialAction': {
       '@type': 'SearchAction',
       'target': {
@@ -604,6 +622,24 @@ export function generateWebSiteJsonLd(): Record<string, any> {
       },
       'query-input': 'required name=search_term_string'
     }
+  };
+}
+
+/**
+ * FAQPage Schema generator for rich search Q&A snippets
+ */
+export function generateFaqPageJsonLd(faqs: SeoFaqItem[]): Record<string, any> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    'mainEntity': faqs.map((item) => ({
+      '@type': 'Question',
+      'name': item.question,
+      'acceptedAnswer': {
+        '@type': 'Answer',
+        'text': item.answer
+      }
+    }))
   };
 }
 
