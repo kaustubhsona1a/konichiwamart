@@ -40,6 +40,9 @@ interface ProductModalProps {
   onOpenWriteReview?: (productId: string) => void;
   onEditProduct?: (product: Product) => void;
   isOperator?: boolean;
+  onNavigateCategory?: (categorySlug: string) => void;
+  onNavigateBrand?: (brandSlug: string) => void;
+  onNavigateGuide?: (guideSlug: string) => void;
 }
 
 export const ProductModal: React.FC<ProductModalProps> = ({
@@ -51,7 +54,10 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   reviews,
   onOpenWriteReview,
   onEditProduct,
-  isOperator
+  isOperator,
+  onNavigateCategory,
+  onNavigateBrand,
+  onNavigateGuide
 }) => {
   const [selectedShade, setSelectedShade] = useState<ProductShade | undefined>(
     product.shades && product.shades.length > 0 ? product.shades[0] : undefined
@@ -75,12 +81,22 @@ export const ProductModal: React.FC<ProductModalProps> = ({
 
   const isComingSoon = Boolean(
     product.isComingSoon ||
-    (product.badges || []).some(b => b.toLowerCase().includes('coming soon'))
+    (product.badges || []).some(b => typeof b === 'string' && b.toLowerCase().includes('coming soon'))
   );
+  const availableStock = Math.max(0, Number(product.stock ?? 0));
+  const isOutOfStock = availableStock <= 0;
 
   React.useEffect(() => {
     setSelectedImageIndex(0);
+    setQuantity(1);
+    setSelectedShade(product.shades && product.shades.length > 0 ? product.shades[0] : undefined);
   }, [product.id]);
+
+  React.useEffect(() => {
+    if (availableStock > 0 && quantity > availableStock) {
+      setQuantity(availableStock);
+    }
+  }, [availableStock, quantity]);
 
   // Dynamically update document title, canonical, OpenGraph, and Product JSON-LD Schema
   React.useEffect(() => {
@@ -109,6 +125,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   }, [onClose]);
 
   const handleAdd = () => {
+    if (isComingSoon || isOutOfStock || quantity > availableStock) return;
     onAddToCart(product, quantity, selectedShade);
     setAddedAnimation(true);
     setTimeout(() => {
@@ -233,8 +250,24 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     <Breadcrumbs
                       items={[
                         { label: 'Home', href: '/', onClick: onClose },
-                        { label: categoryInfo ? categoryInfo.name : (product.category || 'Skincare'), href: `/collections/${categorySlug}`, onClick: onClose },
-                        ...(brand?.slug ? [{ label: brand.name, href: `/brands/${brand.slug}`, onClick: onClose }] : []),
+                        {
+                          label: categoryInfo ? categoryInfo.name : (product.category || 'Skincare'),
+                          href: `/collections/${categorySlug}`,
+                          onClick: () => {
+                            onClose();
+                            onNavigateCategory?.(categorySlug);
+                          }
+                        },
+                        ...(brand?.slug
+                          ? [{
+                              label: brand.name,
+                              href: `/brands/${brand.slug}`,
+                              onClick: () => {
+                                onClose();
+                                onNavigateBrand?.(brand.slug);
+                              }
+                            }]
+                          : []),
                         { label: product.title }
                       ]}
                     />
@@ -277,7 +310,17 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     <div className="flex items-center gap-2 mt-1.5 flex-wrap text-xs">
                       <a
                         href={brand.slug ? `/brands/${brand.slug}` : `/collections/${categorySlug}`}
-                        onClick={onClose}
+                        onClick={(e) => {
+                          if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                            e.preventDefault();
+                            onClose();
+                            if (brand.slug && onNavigateBrand) {
+                              onNavigateBrand(brand.slug);
+                            } else if (onNavigateCategory) {
+                              onNavigateCategory(categorySlug);
+                            }
+                          }
+                        }}
                         className="inline-flex items-center px-2 py-0.5 rounded-md bg-pink-50 dark:bg-pink-950/50 border border-pink-100 dark:border-pink-900/50 text-pink-700 dark:text-pink-300 font-medium hover:bg-pink-100 transition-colors"
                       >
                         Brand: {brand.name}
@@ -287,19 +330,37 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 })()}
               </div>
 
-              {/* Price section */}
-              <div className="flex items-baseline gap-2.5 pb-2.5 border-b border-slate-200 dark:border-slate-800">
-                <span className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
-                  {formatINR(product.price)}
-                </span>
-                {product.originalPrice > product.price && (
-                  <span className="text-sm sm:text-base text-slate-400 line-through">
-                    {formatINR(product.originalPrice)}
+              {/* Price & Live Stock Status section */}
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-baseline gap-2.5 flex-wrap">
+                  <span className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+                    {formatINR(product.price)}
+                  </span>
+                  {product.originalPrice > product.price && (
+                    <span className="text-sm sm:text-base text-slate-400 line-through">
+                      {formatINR(product.originalPrice)}
+                    </span>
+                  )}
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
+                    (Inclusive of all taxes)
+                  </span>
+                </div>
+
+                {!isComingSoon && (
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                    isOutOfStock
+                      ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                      : availableStock <= 5
+                        ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                        : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
+                  }`}>
+                    {isOutOfStock
+                      ? 'Out of Stock'
+                      : availableStock <= 5
+                        ? `Only ${availableStock} left`
+                        : 'In Stock'}
                   </span>
                 )}
-                <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
-                  (Inclusive of all taxes)
-                </span>
               </div>
 
               {/* Shade Selection (for cosmetics, lipsticks, foundations, blushes) */}
@@ -367,7 +428,15 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     </div>
                     <a
                       href={`/guides/${relevantGuide.slug}`}
-                      onClick={onClose}
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && onNavigateGuide) {
+                          e.preventDefault();
+                          onClose();
+                          onNavigateGuide(relevantGuide.slug);
+                        } else {
+                          onClose();
+                        }
+                      }}
                       className="text-pink-600 dark:text-pink-400 hover:underline font-bold shrink-0 text-[11px]"
                     >
                       Read Guide &rarr;
@@ -568,6 +637,24 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 <span>{isWishlisted ? 'Saved in Wishlist' : 'Add to Wishlist'}</span>
               </button>
             </div>
+          ) : isOutOfStock ? (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="flex-1 p-2 sm:p-2.5 bg-rose-50 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-800/60 text-xs text-rose-900 dark:text-rose-200 flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                <div className="leading-tight">
+                  <span className="font-bold">Currently Out of Stock</span>
+                  <span className="hidden sm:inline text-[11px] text-rose-700 dark:text-rose-300 ml-1.5">• Fresh Japan air shipment arriving soon.</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggleWishlist(product.id)}
+                className="py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-colors whitespace-nowrap active:scale-95"
+              >
+                <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-rose-400 text-rose-400' : ''}`} />
+                <span>{isWishlisted ? 'Saved in Wishlist' : 'Save to Wishlist'}</span>
+              </button>
+            </div>
           ) : (
             <div className="flex items-center gap-2.5 sm:gap-3">
               {/* Quantity selector */}
@@ -575,7 +662,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 font-bold text-sm cursor-pointer active:scale-90"
+                  disabled={quantity <= 1}
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 font-bold text-sm cursor-pointer active:scale-90 disabled:opacity-40 disabled:cursor-not-allowed"
                   aria-label="Decrease quantity"
                 >
                   -
@@ -585,9 +673,11 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setQuantity(quantity + 1)}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 font-bold text-sm cursor-pointer active:scale-90"
+                  onClick={() => setQuantity(Math.min(availableStock, quantity + 1))}
+                  disabled={quantity >= availableStock}
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg hover:bg-slate-200 dark:hover:bg-zinc-700 flex items-center justify-center text-slate-700 dark:text-zinc-200 font-bold text-sm cursor-pointer active:scale-90 disabled:opacity-40 disabled:cursor-not-allowed"
                   aria-label="Increase quantity"
+                  title={quantity >= availableStock ? `Maximum ${availableStock} available` : 'Increase quantity'}
                 >
                   +
                 </button>
@@ -597,7 +687,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               <button
                 type="button"
                 onClick={handleAdd}
-                className={`flex-1 py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.98] ${
+                disabled={isOutOfStock || quantity > availableStock}
+                className={`flex-1 py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed ${
                   addedAnimation
                     ? 'bg-emerald-600 text-white'
                     : 'bg-pink-600 hover:bg-pink-500 text-white shadow-pink-600/25'

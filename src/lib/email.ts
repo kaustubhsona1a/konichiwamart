@@ -89,12 +89,12 @@ export async function sendOrderInvoiceEmail(data: InvoiceData): Promise<EmailDis
           </div>
 
           <p style="font-size: 12px; color: #64748b;">
-            Your official GST Tax Invoice (Invoice #${data.invoiceNumber}) is attached below and stored in your account.
+            Your official GST Tax Invoice (Invoice #${data.invoiceNumber} • GSTIN: ${SELLER_DETAILS.gstin}) is attached below and stored in your account.
           </p>
 
           <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;">
           <p style="font-size: 11px; color: #94a3b8; text-align: center;">
-            ${SELLER_DETAILS.tradeName} • ${SELLER_DETAILS.supportEmail}<br>
+            ${SELLER_DETAILS.tradeName} • GSTIN: ${SELLER_DETAILS.gstin} • ${SELLER_DETAILS.supportEmail}<br>
             Authentic Japanese Cosmetics Imported Directly From Japan
           </p>
         </div>
@@ -182,6 +182,10 @@ export async function sendNewOrderOwnerNotification(data: InvoiceData): Promise<
                 <td style="padding: 6px 0; color: #64748b;">GST Invoice No:</td>
                 <td style="padding: 6px 0; font-weight: 600; color: #334155;">${data.invoiceNumber}</td>
               </tr>
+              <tr>
+                <td style="padding: 6px 0; color: #64748b;">Seller GSTIN:</td>
+                <td style="padding: 6px 0; font-weight: 600; color: #334155;">${SELLER_DETAILS.gstin}</td>
+              </tr>
             </table>
           </div>
 
@@ -268,7 +272,7 @@ export async function sendNewOrderOwnerNotification(data: InvoiceData): Promise<
 
           <hr style="border: none; border-top: 1px solid #f1f5f9; margin: 24px 0 16px 0;">
           <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 0;">
-            ${SELLER_DETAILS.tradeName} Merchant Operations • Direct Notification System<br>
+            ${SELLER_DETAILS.tradeName} (GSTIN: ${SELLER_DETAILS.gstin}) Merchant Operations • Direct Notification System<br>
             Sent automatically when a customer completes checkout.
           </p>
         </div>

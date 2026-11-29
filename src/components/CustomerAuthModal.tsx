@@ -54,20 +54,30 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Handle Escape key to close
+  // Sync tab, clear stale state on open, lock body scroll, and handle Escape key
   React.useEffect(() => {
+    if (!isOpen) return;
+    setActiveTab(initialTab);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setSignInPassword('');
+    setRegPassword('');
+    setLoading(false);
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
       }
     };
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
+      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, initialTab, onClose]);
 
   if (!isOpen) return null;
 
@@ -176,7 +186,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       if (res.success) {
         setSuccessMessage(res.message || `Password reset link sent to ${cleanEmail}. Check your inbox or spam.`);
       } else {
-        setErrorMessage('Could not send password reset email.');
+        setErrorMessage(res.message || 'Could not send password reset email.');
       }
     } catch (err: any) {
       setErrorMessage(err?.message || 'Password reset request failed. Please try again.');
@@ -221,7 +231,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               ? 'Sign in to access your order history, delivery addresses, and saved wishlist.' 
               : activeTab === 'register'
               ? 'Register to unlock rapid checkout, delivery address books, and order history.'
-              : 'Enter your account email to receive Supabase password reset instructions.'}
+              : 'Enter your account email to receive password reset instructions.'}
           </p>
         </div>
 

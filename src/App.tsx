@@ -316,6 +316,60 @@ export default function App() {
     } catch {}
   }, [cart]);
 
+  // Reconcile cart items & open ProductModal with live catalog stock/pricing whenever productsList updates
+  useEffect(() => {
+    if (!Array.isArray(productsList) || productsList.length === 0) return;
+
+    setCart((prev) => {
+      if (prev.length === 0) return prev;
+      let changed = false;
+      const reconciled = prev.map((item) => {
+        const live = productsList.find(
+          (p) => p.id === item.product.id || (item.product.dbId && p.dbId === item.product.dbId)
+        );
+        if (!live) return item;
+        const needsUpdate =
+          live.stock !== item.product.stock ||
+          live.price !== item.product.price ||
+          Boolean(live.isComingSoon) !== Boolean(item.product.isComingSoon) ||
+          live.title !== item.product.title ||
+          live.image !== item.product.image;
+        if (!needsUpdate) return item;
+        changed = true;
+        return {
+          ...item,
+          product: {
+            ...item.product,
+            stock: live.stock,
+            price: live.price,
+            originalPrice: live.originalPrice,
+            isComingSoon: live.isComingSoon,
+            badges: live.badges,
+            title: live.title,
+            image: live.image
+          }
+        };
+      });
+      return changed ? reconciled : prev;
+    });
+
+    setInspectProduct((prev) => {
+      if (!prev) return prev;
+      const live = productsList.find(
+        (p) => p.id === prev.id || (prev.dbId && p.dbId === prev.dbId)
+      );
+      if (!live) return prev;
+      if (
+        live.stock !== prev.stock ||
+        live.price !== prev.price ||
+        Boolean(live.isComingSoon) !== Boolean(prev.isComingSoon)
+      ) {
+        return { ...prev, ...live };
+      }
+      return prev;
+    });
+  }, [productsList]);
+
   // Modals Visibility (synchronously resolve /products/:slug on frame 0 for Googlebot WRS)
   const [inspectProduct, setInspectProduct] = useState<Product | null>(() => {
     if (typeof window !== 'undefined' && window.location.pathname.startsWith('/products/')) {
@@ -405,6 +459,7 @@ export default function App() {
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isContactOpen, setIsContactOpen] = useState(false);
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
+  const [resetPasswordEmail, setResetPasswordEmail] = useState<string>('');
   const [isTrackOrderOpen, setIsTrackOrderOpen] = useState(false);
   const [trackOrderQuery, setTrackOrderQuery] = useState('');
   const [writeReviewProductId, setWriteReviewProductId] = useState<string | null>(null);
@@ -1277,8 +1332,8 @@ export default function App() {
       try { localStorage.removeItem('km_hero_mobile_video_url'); } catch {}
     }
 
-    const storedDesktop = (rawStoredDesktop && !rawStoredDesktop.includes('mobile') && !isExternalGithub(rawStoredDesktop)) ? rawStoredDesktop : '/konichiwalaptopbackground.png';
-    const storedMobile = (rawStoredMobile && !rawStoredMobile.includes('laptop') && !isExternalGithub(rawStoredMobile)) ? rawStoredMobile : '/konichiwamobilebg.png';
+    const storedDesktop = (rawStoredDesktop && !rawStoredDesktop.includes('mobile') && !isExternalGithub(rawStoredDesktop)) ? rawStoredDesktop : '/konichiwalaptopbackground.webp';
+    const storedMobile = (rawStoredMobile && !rawStoredMobile.includes('laptop') && !isExternalGithub(rawStoredMobile)) ? rawStoredMobile : '/konichiwamobilebg.webp';
 
     // Purge any dummy flower.mp4 from cache
     if (rawStoredVideo && (rawStoredVideo.includes('flower.mp4') || rawStoredVideo.includes('interactive-examples'))) {
@@ -1326,13 +1381,13 @@ export default function App() {
     return {
       storeName: 'Konichiwa.Mart',
       storeTagline: 'Japanese Skincare',
-      heroBannerUrl: storedDesktop || '/konichiwalaptopbackground.png',
-      mobileHeroBannerUrl: storedMobile || '/konichiwamobilebg.png',
+      heroBannerUrl: storedDesktop || '/konichiwalaptopbackground.webp',
+      mobileHeroBannerUrl: storedMobile || '/konichiwamobilebg.webp',
       heroVideoUrl: '',
       heroMobileVideoUrl: '',
       heroMediaType: 'image',
-      backgroundImageUrl: storedDesktop || '/konichiwalaptopbackground.png',
-      mobileBackgroundImageUrl: storedMobile || '/konichiwamobilebg.png',
+      backgroundImageUrl: storedDesktop || '/konichiwalaptopbackground.webp',
+      mobileBackgroundImageUrl: storedMobile || '/konichiwamobilebg.webp',
       backgroundHintOpacity: 'balanced',
       flowerDriftEnabled: explicitlyTurnedOff ? false : true,
       flowerDriftSpeed: 'gentle',
@@ -1401,9 +1456,9 @@ export default function App() {
               Boolean(url && (url.includes('raw.githubusercontent.com') || url.includes('github.com')));
 
             const rawHero = s.heroBannerUrl;
-            const validHero = (rawHero && !rawHero.includes('mobile') && !isExternalGithub(rawHero)) ? rawHero : '/konichiwalaptopbackground.png';
+            const validHero = (rawHero && !rawHero.includes('mobile') && !isExternalGithub(rawHero)) ? rawHero : '/konichiwalaptopbackground.webp';
             const rawMobile = s.mobileHeroBannerUrl;
-            const validMobile = (rawMobile && !rawMobile.includes('laptop') && !isExternalGithub(rawMobile)) ? rawMobile : '/konichiwamobilebg.png';
+            const validMobile = (rawMobile && !rawMobile.includes('laptop') && !isExternalGithub(rawMobile)) ? rawMobile : '/konichiwamobilebg.webp';
 
             const merged = { 
               ...prev, 
@@ -1940,25 +1995,60 @@ export default function App() {
     });
   }, [productsList, selectedCategory, selectedConcern, selectedSkinType, searchQuery, displayCategories, productSortBy]);
 
-  // Cart operations
+  // Helper: Resolve latest live catalog product for strict stock checks
+  const resolveLiveProduct = (productOrId: Product | string): Product | undefined => {
+    const id = typeof productOrId === 'string' ? productOrId : productOrId.id;
+    const dbId = typeof productOrId === 'string' ? undefined : productOrId.dbId;
+    return productsList.find((p) => p.id === id || (dbId && p.dbId === dbId)) ||
+      (typeof productOrId === 'string' ? undefined : productOrId);
+  };
+
+  // Cart operations (strictly guarded against Coming Soon, Out of Stock, and over-stock additions)
   const handleAddToCart = (product: Product, quantityOrShade?: number | ProductShade, possibleShade?: ProductShade) => {
     let quantity = 1;
     let shade: ProductShade | undefined = undefined;
 
     if (typeof quantityOrShade === 'number') {
-      quantity = quantityOrShade;
+      quantity = Math.max(1, Math.floor(quantityOrShade));
       shade = possibleShade;
     } else if (quantityOrShade && typeof quantityOrShade === 'object') {
       shade = quantityOrShade;
       quantity = 1;
     }
 
+    const liveProduct = resolveLiveProduct(product) || product;
+    const isComingSoon = Boolean(liveProduct.isComingSoon || liveProduct.badges?.some(b => /coming\s*soon/i.test(b)));
+    const availableStock = typeof liveProduct.stock === 'number' ? Math.max(0, liveProduct.stock) : 0;
+
+    if (isComingSoon || availableStock <= 0) {
+      return;
+    }
+
+    const resolvedShade = shade || (liveProduct.shades ? liveProduct.shades[0] : undefined);
+    const currentTotalForProduct = cart.reduce(
+      (sum, item) => (item.product.id === liveProduct.id ? sum + item.quantity : sum),
+      0
+    );
+    const remainingCapacity = Math.max(0, availableStock - currentTotalForProduct);
+    if (remainingCapacity <= 0) {
+      return;
+    }
+
+    const safeAddQty = Math.min(quantity, remainingCapacity);
+
     // GA4 & Meta Pixel Add to Cart
-    trackAddToCart(product, quantity, shade?.name);
+    trackAddToCart(liveProduct, safeAddQty, resolvedShade?.name);
 
     setCart((prev) => {
+      const prevTotalForProduct = prev.reduce(
+        (sum, item) => (item.product.id === liveProduct.id ? sum + item.quantity : sum),
+        0
+      );
+      const allowedToAdd = Math.min(safeAddQty, Math.max(0, availableStock - prevTotalForProduct));
+      if (allowedToAdd <= 0) return prev;
+
       const existingIdx = prev.findIndex(
-        (item) => item.product.id === product.id && item.selectedShade?.id === shade?.id
+        (item) => item.product.id === liveProduct.id && item.selectedShade?.id === resolvedShade?.id
       );
 
       let nextCart: CartItem[];
@@ -1966,16 +2056,17 @@ export default function App() {
         const updated = [...prev];
         updated[existingIdx] = {
           ...updated[existingIdx],
-          quantity: updated[existingIdx].quantity + quantity
+          product: liveProduct,
+          quantity: updated[existingIdx].quantity + allowedToAdd
         };
         nextCart = updated;
       } else {
         nextCart = [
           ...prev,
           {
-            product,
-            quantity,
-            selectedShade: shade || (product.shades ? product.shades[0] : undefined)
+            product: liveProduct,
+            quantity: allowedToAdd,
+            selectedShade: resolvedShade
           }
         ];
       }
@@ -1987,18 +2078,43 @@ export default function App() {
 
   const handleUpdateQuantity = (productId: string, delta: number, shadeId?: string) => {
     const targetItem = cart.find(i => i.product.id === productId && i.selectedShade?.id === shadeId);
-    if (targetItem) {
-      if (delta > 0) {
-        trackAddToCart(targetItem.product, delta, targetItem.selectedShade?.name);
-      } else if (delta < 0) {
-        trackRemoveFromCart(targetItem.product, Math.min(targetItem.quantity, Math.abs(delta)), targetItem.selectedShade?.name);
+    const liveProduct = resolveLiveProduct(targetItem?.product || productId);
+    const isComingSoon = Boolean(liveProduct?.isComingSoon || liveProduct?.badges?.some(b => /coming\s*soon/i.test(b)));
+    const availableStock = typeof liveProduct?.stock === 'number' ? Math.max(0, liveProduct.stock) : 0;
+
+    if (delta > 0 && targetItem) {
+      if (isComingSoon || availableStock <= 0) {
+        return;
       }
+      const currentTotalForProduct = cart.reduce(
+        (sum, item) => (item.product.id === productId ? sum + item.quantity : sum),
+        0
+      );
+      const remaining = Math.max(0, availableStock - currentTotalForProduct);
+      if (remaining <= 0) {
+        return;
+      }
+      const safeDelta = Math.min(delta, remaining);
+      trackAddToCart(liveProduct || targetItem.product, safeDelta, targetItem.selectedShade?.name);
+    } else if (delta < 0 && targetItem) {
+      trackRemoveFromCart(targetItem.product, Math.min(targetItem.quantity, Math.abs(delta)), targetItem.selectedShade?.name);
     }
 
     setCart((prev) => {
+      const prevTotalForProduct = prev.reduce(
+        (sum, item) => (item.product.id === productId ? sum + item.quantity : sum),
+        0
+      );
+
       const nextCart = prev
         .map((item) => {
           if (item.product.id === productId && item.selectedShade?.id === shadeId) {
+            if (delta > 0) {
+              if (isComingSoon || availableStock <= 0) return item;
+              const remaining = Math.max(0, availableStock - prevTotalForProduct);
+              if (remaining <= 0) return item;
+              return { ...item, product: liveProduct || item.product, quantity: item.quantity + Math.min(delta, remaining) };
+            }
             const newQty = item.quantity + delta;
             return newQty > 0 ? { ...item, quantity: newQty } : null;
           }
@@ -2044,8 +2160,28 @@ export default function App() {
 
   const isWishlisted = (productId: string) => userProfile.wishlistIds.includes(productId);
 
-  // Proceed from Cart to Razorpay
+  // Proceed from Cart to Razorpay (blocks checkout if any item has a stock conflict)
   const handleProceedToCheckout = (appliedPromo?: string, discountAmount = 0) => {
+    if (cart.length === 0) return;
+
+    const totalsByProduct = new Map<string, number>();
+    for (const item of cart) {
+      totalsByProduct.set(item.product.id, (totalsByProduct.get(item.product.id) || 0) + item.quantity);
+    }
+
+    const hasStockConflict = cart.some((item) => {
+      const live = resolveLiveProduct(item.product) || item.product;
+      const isComingSoon = Boolean(live.isComingSoon || live.badges?.some(b => /coming\s*soon/i.test(b)));
+      const availableStock = typeof live.stock === 'number' ? Math.max(0, live.stock) : 0;
+      const totalRequested = totalsByProduct.get(item.product.id) || item.quantity;
+      return isComingSoon || availableStock <= 0 || totalRequested > availableStock;
+    });
+
+    if (hasStockConflict) {
+      // Keep CartDrawer open so user sees inline stock conflict notices & fix buttons
+      return;
+    }
+
     setCheckoutDiscount({
       promoCode: appliedPromo,
       discountAmount
@@ -2111,7 +2247,7 @@ export default function App() {
 
     setActiveInvoiceOrder(newOrder); // Automatically open official GST invoice
 
-    // 3. Persist to Supabase orders and order_items tables
+    // 3. Persist to Supabase orders and order_items tables, then refresh live catalog stock
     try {
       await saveOrderToSupabase(newOrder, userProfile?.id || customerSession?.id);
       // Immediately pull fresh synchronized orders from Supabase
@@ -2131,6 +2267,11 @@ export default function App() {
             } catch {}
           }
         }
+      }
+      // Refresh live product inventory so decremented stock reflects immediately on storefront
+      const freshProducts = await fetchProductsFromStore();
+      if (Array.isArray(freshProducts) && freshProducts.length > 0) {
+        setProductsList(freshProducts);
       }
     } catch (syncErr) {
       console.warn('[Supabase Sync Warning]:', syncErr);
@@ -2674,6 +2815,9 @@ export default function App() {
               if (el) el.scrollIntoView({ behavior: 'smooth' });
             }, 80);
           }}
+          onNavigateCategory={handleNavigateCategory}
+          onNavigateBrand={handleNavigateBrand}
+          onNavigateGuide={handleNavigateGuide}
         />
       )}
 
@@ -2717,6 +2861,7 @@ export default function App() {
         isOpen={isAccountOpen}
         onClose={() => setIsAccountOpen(false)}
         profile={userProfile}
+        products={productsList}
         onUpdateProfile={handleUpdateProfile}
         onViewInvoice={(order) => setActiveInvoiceOrder(order)}
         onAddToCart={handleAddToCart}
@@ -2733,13 +2878,14 @@ export default function App() {
         onOpenContact={() => setIsContactOpen(true)}
       />
 
-      {/* 6b. Customer Sign-In & Registration Modal (Supabase Customer Auth) */}
+      {/* 6b. Customer Sign-In & Registration Modal */}
       <CustomerAuthModal
         isOpen={isCustomerAuthOpen}
         onClose={() => setIsCustomerAuthOpen(false)}
         initialTab={customerAuthTab}
         onSuccess={handleCustomerLoginSuccess}
         onOpenResetPassword={(email) => {
+          setResetPasswordEmail(email || '');
           setIsCustomerAuthOpen(false);
           setIsResetPasswordOpen(true);
         }}
@@ -2818,14 +2964,17 @@ export default function App() {
       {/* 12. Password Reset Modal */}
       <ResetPasswordModal
         isOpen={isResetPasswordOpen}
+        initialEmail={resetPasswordEmail}
         onClose={() => {
           setIsResetPasswordOpen(false);
+          setResetPasswordEmail('');
           if (typeof window !== 'undefined' && window.history.replaceState) {
             window.history.replaceState(null, '', window.location.pathname);
           }
         }}
         onPasswordUpdated={(email) => {
           setIsResetPasswordOpen(false);
+          setResetPasswordEmail('');
           if (typeof window !== 'undefined' && window.history.replaceState) {
             window.history.replaceState(null, '', window.location.pathname);
           }

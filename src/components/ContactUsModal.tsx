@@ -8,9 +8,11 @@ import {
   PhoneCall,
   Send, 
   CheckCircle2, 
-  Sparkles 
+  Sparkles,
+  ShieldCheck
 } from 'lucide-react';
 import { trackContactFormSubmission } from '../lib/analytics';
+import { SELLER_DETAILS } from '../lib/invoice';
 
 interface ContactUsModalProps {
   isOpen: boolean;
@@ -195,6 +197,12 @@ export const ContactUsModal: React.FC<ContactUsModalProps> = ({
                 <strong>Dispatch Facility:</strong> Car's Empire, Sardar Vallabhai Patel Rd, opp. Model Town, near Punjab & Maharashtra Bank, MMRDA Colony, Andheri East, Mumbai, Maharashtra 400093
               </span>
             </div>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+              <span>
+                <strong>GSTIN:</strong> <span className="font-mono font-semibold text-slate-800 dark:text-zinc-100">{SELLER_DETAILS.gstin}</span>
+              </span>
+            </div>
           </div>
 
           {/* Message Inquiry Form */}
@@ -305,9 +313,13 @@ export const ContactUsModal: React.FC<ContactUsModalProps> = ({
 
         {/* Modal Footer */}
         <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-850/70 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
-            <Mail className="w-3.5 h-3.5 text-pink-500" />
-            <span>Support: info@konichiwamart.com</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-zinc-400">
+            <span className="inline-flex items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5 text-pink-500" />
+              <span>Support: info@konichiwamart.com</span>
+            </span>
+            <span className="hidden sm:inline text-slate-300 dark:text-zinc-700">&bull;</span>
+            <span className="font-mono text-[11px]">GSTIN: {SELLER_DETAILS.gstin}</span>
           </div>
           <button
             onClick={onClose}

@@ -17,6 +17,7 @@ import { Order } from '../types';
 import { formatINR } from '../data/pincodes';
 import { KonichiwaMartLogo } from './KonichiwaMartLogo';
 import { dispatchInvoiceEmail } from '../lib/razorpay';
+import { SELLER_DETAILS, getGSTStateCode } from '../lib/invoice';
 
 interface InvoiceModalProps {
   order: Order | null;
@@ -195,13 +196,16 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 </div>
               </div>
               <p className="font-bold text-xs text-[#3D2530] dark:text-zinc-200 print:text-[#3D2530] mt-2">
-                KONICHIWA_MART PRIVATE LIMITED
+                {SELLER_DETAILS.companyName}
+              </p>
+              <p className="text-[11px] font-semibold text-[#9B2A56] dark:text-pink-400 print:text-[#3D2530] mt-0.5 font-mono">
+                GSTIN: {SELLER_DETAILS.gstin}
               </p>
               <p className="text-[#64748B] dark:text-zinc-400 text-[11px] leading-relaxed print:text-[#64748B] mt-0.5">
                 Car's Empire, Sardar Vallabhai Patel Rd,<br />
                 opp. Model Town, near Punjab & Maharashtra Bank, MMRDA Colony, Andheri East, Mumbai, Maharashtra 400093<br />
                 <strong>Landmark:</strong> opp. Model Town, near Punjab & Maharashtra Bank<br />
-                <strong>State:</strong> Maharashtra (State Code: 27)
+                <strong>State:</strong> {SELLER_DETAILS.state} (State Code: {SELLER_DETAILS.stateCode})
               </p>
             </div>
 
@@ -219,7 +223,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 <span className="text-[#64748B] dark:text-zinc-400 print:text-[#64748B]">Order Ref:</span> <span className="font-mono">{order.orderNumber}</span>
               </div>
               <div>
-                <span className="text-[#64748B] dark:text-zinc-400 print:text-[#64748B]">Place of Supply:</span> <strong>{order.shippingAddress.state} (Code: 27)</strong>
+                <span className="text-[#64748B] dark:text-zinc-400 print:text-[#64748B]">Place of Supply:</span> <strong>{order.shippingAddress.state} (Code: {getGSTStateCode(order.shippingAddress.state)})</strong>
               </div>
             </div>
           </div>
@@ -303,7 +307,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
           <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pt-4 border-t border-[#E2E8F0] dark:border-zinc-800 print:border-[#E2E8F0]">
             <div className="space-y-2 max-w-sm">
               <div className="text-[11px] text-[#64748B] dark:text-zinc-400 print:text-[#64748B] leading-relaxed">
-                <strong>Tax Note:</strong> Price inclusive of all taxes. No extra GST added.
+                <strong>Tax Note:</strong> Price inclusive of all taxes (18% GST included — {(order.shippingAddress.state || '').trim().toLowerCase() === 'maharashtra' ? `CGST 9%: ${formatINR(order.cgst || 0)} & SGST 9%: ${formatINR(order.sgst || 0)}` : `IGST 18%: ${formatINR((order.cgst || 0) + (order.sgst || 0))}`}). No extra GST added.
               </div>
               <div className="text-[11px] text-[#64748B] dark:text-zinc-400 print:text-[#64748B]">
                 <strong>Declaration:</strong> We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.

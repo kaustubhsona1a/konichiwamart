@@ -9,6 +9,25 @@ import path from 'path';
 import { PRODUCTS, PROMO_CODES } from '../data/products';
 import { calculateGSTSplit, SELLER_DETAILS } from './invoice';
 
+export interface StockConflictItem {
+  productId: string;
+  title: string;
+  requested: number;
+  available: number;
+  reason: 'not_found' | 'coming_soon' | 'out_of_stock' | 'insufficient_stock';
+}
+
+export class StockConflictError extends Error {
+  public readonly statusCode = 409;
+  public readonly stockConflicts: StockConflictItem[];
+
+  constructor(message: string, stockConflicts: StockConflictItem[]) {
+    super(message);
+    this.name = 'StockConflictError';
+    this.stockConflicts = stockConflicts;
+  }
+}
+
 function getAvailableCatalog() {
   let customProducts: any[] = [];
   try {
@@ -105,7 +124,7 @@ function getRazorpayClient(): Razorpay {
 /**
  * Creates and validates an order entirely on the server
  */
-export async function createValidatedOrder(payload: CreateOrderPayload) {
+export async function createValidatedOrder(payload: CreateOrderPayload, liveCatalog?: any[]) {
   const { items, customer, shippingAddress, discountCode } = payload;
 
   if (!items || items.length === 0) {
@@ -120,26 +139,82 @@ export async function createValidatedOrder(payload: CreateOrderPayload) {
     throw new Error('Complete delivery address (Street, City, State, Pincode) is required.');
   }
 
-  // 1. CANONICAL PRICE & INVENTORY VALIDATION (Never trusts client prices)
+  // 1. CANONICAL PRICE & LIVE INVENTORY VALIDATION (Never trusts client prices or stock)
   const canonicalItems: CanonicalOrderItem[] = [];
   let calculatedSubtotal = 0;
   let totalWeightGrams = 0;
 
-  const catalog = getAvailableCatalog();
+  const catalog = Array.isArray(liveCatalog) && liveCatalog.length > 0 ? liveCatalog : getAvailableCatalog();
+
+  // First aggregate requested quantities per productId (prevents bypassing stock via multiple shades/lines)
+  const aggregatedQtyByProduct = new Map<string, number>();
+  for (const itemReq of items) {
+    if (!itemReq?.productId || !Number.isFinite(itemReq.quantity) || !Number.isInteger(itemReq.quantity) || itemReq.quantity <= 0) {
+      throw new Error('Each order item must have a valid product and quantity of at least 1.');
+    }
+    aggregatedQtyByProduct.set(
+      itemReq.productId,
+      (aggregatedQtyByProduct.get(itemReq.productId) || 0) + itemReq.quantity
+    );
+  }
+
+  const stockConflicts: StockConflictItem[] = [];
+  for (const [productId, totalRequested] of aggregatedQtyByProduct.entries()) {
+    const canonicalProduct = catalog.find(p => p.id === productId);
+    if (!canonicalProduct) {
+      stockConflicts.push({
+        productId,
+        title: productId,
+        requested: totalRequested,
+        available: 0,
+        reason: 'not_found',
+      });
+      continue;
+    }
+
+    const availableStock = Math.max(0, Number(canonicalProduct.stock ?? 0));
+    if (canonicalProduct.isComingSoon) {
+      stockConflicts.push({
+        productId,
+        title: canonicalProduct.title,
+        requested: totalRequested,
+        available: 0,
+        reason: 'coming_soon',
+      });
+    } else if (availableStock <= 0) {
+      stockConflicts.push({
+        productId,
+        title: canonicalProduct.title,
+        requested: totalRequested,
+        available: 0,
+        reason: 'out_of_stock',
+      });
+    } else if (totalRequested > availableStock) {
+      stockConflicts.push({
+        productId,
+        title: canonicalProduct.title,
+        requested: totalRequested,
+        available: availableStock,
+        reason: 'insufficient_stock',
+      });
+    }
+  }
+
+  if (stockConflicts.length > 0) {
+    const summaryParts = stockConflicts.map(c => {
+      if (c.reason === 'coming_soon') return `"${c.title}" is Coming Soon and not yet available for purchase`;
+      if (c.reason === 'out_of_stock') return `"${c.title}" is currently Out of Stock`;
+      if (c.reason === 'not_found') return `Product "${c.title}" is no longer available`;
+      return `Only ${c.available} unit${c.available === 1 ? '' : 's'} of "${c.title}" left in stock (requested ${c.requested})`;
+    });
+    throw new StockConflictError(
+      `Unable to proceed to payment: ${summaryParts.join('; ')}. Please update your bag and try again.`,
+      stockConflicts
+    );
+  }
 
   for (const itemReq of items) {
-    let canonicalProduct = catalog.find(p => p.id === itemReq.productId);
-    if (!canonicalProduct) {
-      throw new Error(`Product with ID "${itemReq.productId}" does not exist in store catalog.`);
-    }
-
-    if (itemReq.quantity <= 0) {
-      throw new Error(`Invalid quantity for "${canonicalProduct.title}". Quantity must be at least 1.`);
-    }
-
-    if (canonicalProduct.stock < itemReq.quantity) {
-      throw new Error(`Insufficient stock for "${canonicalProduct.title}". Only ${canonicalProduct.stock} units available.`);
-    }
+    const canonicalProduct = catalog.find(p => p.id === itemReq.productId)!;
 
     // Resolve variant / shade if provided
     let shadeName: string | undefined;
@@ -147,7 +222,7 @@ export async function createValidatedOrder(payload: CreateOrderPayload) {
     let unitPrice = canonicalProduct.price;
 
     if (itemReq.variantId && canonicalProduct.shades) {
-      const variant = canonicalProduct.shades.find(s => s.id === itemReq.variantId);
+      const variant = canonicalProduct.shades.find((s: any) => s.id === itemReq.variantId);
       if (variant) {
         shadeName = variant.name;
         itemSku = variant.sku || `${canonicalProduct.id.toUpperCase()}-${variant.id.toUpperCase()}`;

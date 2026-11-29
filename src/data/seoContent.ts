@@ -70,6 +70,7 @@ export const BRAND_ENTITY_CONFIG = {
     'Konichiwa Mart Japanese Beauty Store',
   ],
   url: CANONICAL_SITE_URL,
+  gstin: '27DORPK4942F1ZJ',
   email: 'info@konichiwamart.com',
   telephone: '+91-91523-53737',
   telephoneDisplay: '+91 91523 53737',

@@ -16,9 +16,12 @@ import {
   ShoppingBag,
   Flower2,
   Compass,
-  Smile
+  Smile,
+  Instagram,
+  ExternalLink
 } from 'lucide-react';
 import { KonichiwaMartLogo } from './KonichiwaMartLogo';
+import { SELLER_DETAILS } from '../lib/invoice';
 
 interface AboutUsPageProps {
   onNavigateToProducts: () => void;
@@ -69,7 +72,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
           {/* Eyebrow badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-pink-100/90 dark:bg-pink-950/70 border border-pink-200 dark:border-pink-800 text-pink-800 dark:text-pink-300 text-xs font-semibold tracking-wide shadow-2xs">
             <span className="text-sm">🌸</span>
-            <span className="tracking-wider uppercase text-[11px]">Founder's Story &bull; 沖縄からインドへ</span>
+            <span className="tracking-wider uppercase text-[11px]">Founder's Story</span>
           </div>
 
           {/* Main Title Requested by User */}
@@ -110,93 +113,143 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
         </div>
       </section>
 
-      {/* 2. ROSHNI'S PERSONAL LETTER / ESSAY */}
+      {/* 2. ROSHNI'S PERSONAL LETTER & FOUNDER STORY REEL */}
       <section className="mb-14 sm:mb-20 text-left">
-        <div className="relative rounded-3xl bg-white dark:bg-[#151928] border border-pink-200/90 dark:border-zinc-800 shadow-md shadow-pink-900/5 p-6 sm:p-10 md:p-14 overflow-hidden">
-          
-          {/* Subtle Japanese Paper Texture Accent */}
-          <div className="absolute top-4 right-6 text-7xl font-serif text-pink-500/10 dark:text-pink-400/5 select-none pointer-events-none font-black">
-            沖縄
-          </div>
+        <div className="relative rounded-3xl bg-white dark:bg-[#151928] border border-pink-200/90 dark:border-zinc-800 shadow-md shadow-pink-900/5 p-6 sm:p-10 md:p-12 overflow-hidden">
 
-          {/* Letter Content */}
-          <div className="max-w-3xl space-y-6 text-slate-700 dark:text-zinc-200 text-sm sm:text-base md:text-[17px] leading-[1.8] font-sans">
-            
-            {/* Paragraph 1 */}
-            <p className="first-letter:text-4xl first-letter:font-serif first-letter:font-bold first-letter:text-pink-600 first-letter:mr-2 first-letter:float-left">
-              I was born and raised in Okinawa, Japan, surrounded by a culture that taught me from an early age to appreciate simplicity, quality, care, and attention to detail.
-            </p>
-
-            {/* Paragraph 2 */}
-            <p>
-              Growing up in Okinawa gave me more than just a connection to Japan — it gave me an understanding of the little things that make Japanese products and everyday life so special. The thoughtfulness behind a product, the importance of quality, and the belief that even the simplest things should be done with care have stayed with me throughout my life.
-            </p>
-
-            {/* Highlighted Pull Quote */}
-            <div className="my-8 p-5 sm:p-7 rounded-2xl bg-gradient-to-r from-pink-50 via-rose-50/70 to-pink-50/30 dark:from-pink-950/30 dark:via-zinc-850 dark:to-zinc-850 border-l-4 border-pink-500 dark:border-pink-400 shadow-2xs">
-              <p className="font-serif italic text-base sm:text-lg text-slate-800 dark:text-pink-200 leading-relaxed">
-                “The thoughtfulness behind a product, the importance of quality, and the belief that even the simplest things should be done with care have stayed with me throughout my life.”
-              </p>
-            </div>
-
-            {/* Paragraph 3 */}
-            <p>
-              Today, living in India, I found myself looking at Japan from a different perspective. I saw how much Indian consumers appreciate authentic, high-quality beauty products and how curious they are to discover what Japan has to offer.
-            </p>
-
-            {/* Paragraph 4 */}
-            <p className="font-medium text-slate-900 dark:text-white">
-              And that is where the idea for Konichiwa Mart began.
-            </p>
-
-            {/* Paragraph 5 */}
-            <p>
-              I wanted to create more than just a place to buy Japanese skincare. I wanted to build a little bridge between two countries that are both very close to my heart — bringing authentic Japanese beauty, trusted products, and a piece of the Japan I grew up with to India.
-            </p>
-
-            {/* Paragraph 6 */}
-            <p className="text-pink-700 dark:text-pink-300 font-medium">
-              Konichiwa Mart is my way of sharing a part of my Japan with India.
-            </p>
-
-            {/* Paragraph 7 */}
-            <p>
-              Thank you for being a part of this beautiful journey.
-            </p>
-
-            {/* Founder Sign-off Box */}
-            <div className="pt-6 mt-8 border-t border-pink-100 dark:border-zinc-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+            {/* Left Column: Roshni's Personal Letter */}
+            <div className="lg:col-span-7 space-y-6 text-slate-700 dark:text-zinc-200 text-sm sm:text-base md:text-[17px] leading-[1.8] font-sans">
               
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-serif text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-wide">
-                    Roshni
-                  </span>
-                  <span className="text-xl">🌸</span>
-                </div>
-                <p className="text-xs font-medium text-pink-700 dark:text-pink-400">
-                  Founder, Konichiwa Mart
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Born in Okinawa &bull; Living in India
+              {/* Paragraph 1 */}
+              <p className="first-letter:text-4xl first-letter:font-serif first-letter:font-bold first-letter:text-pink-600 first-letter:mr-2 first-letter:float-left">
+                I was born and raised in Okinawa, Japan, surrounded by a culture that taught me from an early age to appreciate simplicity, quality, care, and attention to detail.
+              </p>
+
+              {/* Paragraph 2 */}
+              <p>
+                Growing up in Okinawa gave me more than just a connection to Japan — it gave me an understanding of the little things that make Japanese products and everyday life so special. The thoughtfulness behind a product, the importance of quality, and the belief that even the simplest things should be done with care have stayed with me throughout my life.
+              </p>
+
+              {/* Highlighted Pull Quote */}
+              <div className="my-7 p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-pink-50 via-rose-50/70 to-pink-50/30 dark:from-pink-950/30 dark:via-zinc-850 dark:to-zinc-850 border-l-4 border-pink-500 dark:border-pink-400 shadow-2xs">
+                <p className="font-serif italic text-base sm:text-lg text-slate-800 dark:text-pink-200 leading-relaxed">
+                  “The thoughtfulness behind a product, the importance of quality, and the belief that even the simplest things should be done with care have stayed with me throughout my life.”
                 </p>
               </div>
 
-              {/* Cultural Stamp / Seal */}
-              <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-pink-50/80 dark:bg-zinc-800/80 border border-pink-200/80 dark:border-zinc-700 text-xs text-slate-600 dark:text-zinc-300">
-                <KonichiwaMartLogo size={32} />
-                <div className="text-left">
-                  <span className="block font-bold text-slate-800 dark:text-zinc-100 text-[11px]">
-                    心を込めて (Kokoro wo Komete)
-                  </span>
-                  <span className="text-[10px] text-slate-500 dark:text-zinc-400">
-                    With all my heart &bull; Direct Japan Dispensary
-                  </span>
+              {/* Paragraph 3 */}
+              <p>
+                Today, living in India, I found myself looking at Japan from a different perspective. I saw how much Indian consumers appreciate authentic, high-quality beauty products and how curious they are to discover what Japan has to offer.
+              </p>
+
+              {/* Paragraph 4 */}
+              <p className="font-medium text-slate-900 dark:text-white">
+                And that is where the idea for Konichiwa Mart began.
+              </p>
+
+              {/* Paragraph 5 */}
+              <p>
+                I wanted to create more than just a place to buy Japanese skincare. I wanted to build a little bridge between two countries that are both very close to my heart — bringing authentic Japanese beauty, trusted products, and a piece of the Japan I grew up with to India.
+              </p>
+
+              {/* Paragraph 6 */}
+              <p className="text-pink-700 dark:text-pink-300 font-medium">
+                Konichiwa Mart is my way of sharing a part of my Japan with India.
+              </p>
+
+              {/* Paragraph 7 */}
+              <p>
+                Thank you for being a part of this beautiful journey.
+              </p>
+
+              {/* Founder Sign-off Box */}
+              <div className="pt-6 mt-8 border-t border-pink-100 dark:border-zinc-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-serif text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-wide">
+                      Roshni
+                    </span>
+                    <span className="text-xl">🌸</span>
+                  </div>
+                  <p className="text-xs font-medium text-pink-700 dark:text-pink-400">
+                    Founder, Konichiwa Mart
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Born in Okinawa &bull; Living in India
+                  </p>
                 </div>
+
+                {/* Cultural Stamp / Seal */}
+                <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-pink-50/80 dark:bg-zinc-800/80 border border-pink-200/80 dark:border-zinc-700 text-xs text-slate-600 dark:text-zinc-300">
+                  <KonichiwaMartLogo size={32} />
+                  <div className="text-left">
+                    <span className="block font-bold text-slate-800 dark:text-zinc-100 text-[11px]">
+                      With All My Heart
+                    </span>
+                    <span className="block text-[10px] text-slate-500 dark:text-zinc-400">
+                      Konichiwa Mart &bull; GSTIN: {SELLER_DETAILS.gstin}
+                    </span>
+                  </div>
+                </div>
+
               </div>
 
             </div>
 
+            {/* Right Column: Founder Story Instagram Reel */}
+            <aside className="lg:col-span-5 lg:sticky lg:top-24 space-y-3">
+              <div className="rounded-3xl bg-gradient-to-b from-pink-50/80 via-white to-rose-50/50 dark:from-zinc-900 dark:via-zinc-900 dark:to-zinc-950 border border-pink-200/90 dark:border-zinc-800 p-3.5 sm:p-4 shadow-sm">
+                <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-pink-100 dark:border-zinc-800">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 text-white flex items-center justify-center flex-shrink-0 shadow-xs">
+                      <Instagram className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        Founder Story Reel
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                        @konichiwa_mart &bull; Okinawa to India
+                      </p>
+                    </div>
+                  </div>
+                  <a
+                    href="https://www.instagram.com/p/DgC9Qu6s1wW/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-semibold text-pink-600 dark:text-pink-400 hover:underline inline-flex items-center gap-1 flex-shrink-0"
+                  >
+                    <span>Open</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                {/* Vertical 9:16 Instagram Embed */}
+                <div className="relative w-full overflow-hidden rounded-2xl border border-pink-100 dark:border-zinc-800 bg-white dark:bg-zinc-950 aspect-[9/14] max-h-[600px]">
+                  <iframe
+                    src="https://www.instagram.com/p/DgC9Qu6s1wW/embed/captioned/"
+                    title="Konichiwa Mart Founder Story Reel by Roshni"
+                    loading="lazy"
+                    allowTransparency
+                    allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                    className="w-full h-full border-0"
+                  />
+                </div>
+
+                <a
+                  href="https://www.instagram.com/p/DgC9Qu6s1wW/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-pink-600 dark:hover:bg-pink-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Instagram className="w-3.5 h-3.5" />
+                  <span>Watch Founder Story on Instagram</span>
+                  <ExternalLink className="w-3 h-3 opacity-80" />
+                </a>
+              </div>
+            </aside>
           </div>
         </div>
       </section>
@@ -226,7 +279,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
               </div>
               <div>
                 <span className="text-[11px] font-bold text-pink-600 dark:text-pink-400 uppercase tracking-widest block">
-                  CHAPTER 01 &bull; 沖縄
+                  CHAPTER 01 &bull; OKINAWA
                 </span>
                 <h3 className="text-lg font-bold font-serif text-slate-900 dark:text-white mt-0.5">
                   The Okinawa Spirit
@@ -249,7 +302,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
               </div>
               <div>
                 <span className="text-[11px] font-bold text-pink-600 dark:text-pink-400 uppercase tracking-widest block">
-                  CHAPTER 02 &bull; 架け橋
+                  CHAPTER 02 &bull; THE BRIDGE
                 </span>
                 <h3 className="text-lg font-bold font-serif text-slate-900 dark:text-white mt-0.5">
                   The Honest Bridge
@@ -272,7 +325,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
               </div>
               <div>
                 <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-widest block">
-                  CHAPTER 03 &bull; भारत
+                  CHAPTER 03 &bull; INDIA
                 </span>
                 <h3 className="text-lg font-bold font-serif text-slate-900 dark:text-white mt-0.5">
                   Indian Appreciation
@@ -354,7 +407,7 @@ export const AboutUsPage: React.FC<AboutUsPageProps> = ({
               <div className="text-[10px] font-mono text-emerald-400 font-bold uppercase">COMPLIANCE</div>
               <h3 className="text-sm font-bold text-white">Official GST Invoices</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Every bottle is officially cleared through Indian customs with import duties fully settled. Every order includes a verified GST Tax Invoice (PDF).
+                Every bottle is officially cleared through Indian customs with import duties settled. Every order includes a verified GST Tax Invoice under GSTIN <span className="font-mono font-semibold text-emerald-300">{SELLER_DETAILS.gstin}</span>.
               </p>
             </div>
 

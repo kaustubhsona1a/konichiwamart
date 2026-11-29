@@ -573,6 +573,7 @@ export function generateOrganizationJsonLd(): Record<string, any> {
     'description': 'Independent Mumbai-based online store in India for 100% authentic Japanese beauty products, Japanese skincare, sunscreens, serums, hair masks, and cosmetics imported directly from Japan.',
     'email': BRAND_ENTITY_CONFIG.email,
     'telephone': BRAND_ENTITY_CONFIG.telephone,
+    'taxID': BRAND_ENTITY_CONFIG.gstin,
     'sameAs': BRAND_ENTITY_CONFIG.sameAs,
     'currenciesAccepted': 'INR',
     'paymentAccepted': 'Credit Card, Debit Card, NetBanking, UPI, Cash on Delivery',

@@ -31,7 +31,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { createValidatedOrder, orderStore } from './src/lib/orderService';
+import { createValidatedOrder, orderStore, StockConflictError } from './src/lib/orderService';
 import { processRazorpayWebhook } from './src/lib/webhookHandler';
 import { 
   sendOrderInvoiceEmail, 
@@ -41,7 +41,7 @@ import {
   sendCustomerWelcomeEmail,
   sendTrackingUpdateEmail
 } from './src/lib/email';
-import { InvoiceData } from './src/lib/invoice';
+import { InvoiceData, getGSTStateCode, SELLER_DETAILS } from './src/lib/invoice';
 import { PRODUCTS } from './src/data/products';
 import { Product, Review } from './src/types';
 import { INITIAL_REVIEWS } from './src/data/reviews';
@@ -296,9 +296,18 @@ app.get('/api/razorpay-key', (_req: Request, res: Response) => {
  */
 app.post('/api/checkout/create-order', async (req: Request, res: Response) => {
   try {
-    const result = await createValidatedOrder(req.body);
+    const liveCatalog = await getActiveServerCatalog();
+    const result = await createValidatedOrder(req.body, liveCatalog);
     return res.status(200).json(result);
   } catch (err: any) {
+    if (err instanceof StockConflictError || err?.statusCode === 409) {
+      console.warn('[API /api/checkout/create-order Stock Conflict]:', err.message);
+      return res.status(409).json({
+        success: false,
+        error: err.message,
+        stockConflicts: err.stockConflicts || []
+      });
+    }
     console.error('[API /api/checkout/create-order Error]:', err);
     return res.status(400).json({
       success: false,
@@ -328,6 +337,14 @@ app.post('/api/webhooks/razorpay', async (req: Request, res: Response) => {
     const signatureHeader = (req.headers['x-razorpay-signature'] as string | undefined) || (req.headers['x-razorpay-signature-v2'] as string | undefined);
 
     const result = await processRazorpayWebhook(rawBody, signatureHeader);
+    if (result.statusCode === 200 && !result.isDuplicate && result.orderNumber) {
+      const paidOrder = orderStore.get(result.orderNumber);
+      if (paidOrder?.items?.length) {
+        await decrementInventoryForOrder(result.orderNumber, paidOrder.items).catch(err =>
+          console.warn('[Webhook] Inventory decrement notice:', err?.message || err)
+        );
+      }
+    }
     return res.status(result.statusCode).json({
       message: result.message,
       orderNumber: result.orderNumber,
@@ -1851,7 +1868,8 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
     }
 
     const cleanEmail = (order.customerEmail || '').trim().toLowerCase();
-    const isInterstate = (order.shippingAddress?.state || '').toLowerCase() !== 'maharashtra';
+    const isInterstate = (order.shippingAddress?.state || '').trim().toLowerCase() !== 'maharashtra';
+    const buyerStateCode = getGSTStateCode(order.shippingAddress?.state);
     const totalGst = Number(order.cgst || 0) + Number(order.sgst || 0);
 
     // 1. Resolve or create customer profile in Supabase
@@ -1940,7 +1958,7 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
             address_line2: order.shippingAddress.addressLine2 || '',
             city: order.shippingAddress.city,
             state: order.shippingAddress.state,
-            state_code: isInterstate ? '99' : '27',
+            state_code: buyerStateCode,
             is_default: true
           }).eq('id', existingAddr.id);
           console.log(`[Supabase] Existing shipping address updated (no duplicate created): ${existingAddr.id}`);
@@ -1954,7 +1972,7 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
             address_line2: order.shippingAddress.addressLine2 || '',
             city: order.shippingAddress.city,
             state: order.shippingAddress.state,
-            state_code: isInterstate ? '99' : '27',
+            state_code: buyerStateCode,
             pincode: cleanPincode,
             country: 'India',
             tag: order.shippingAddress.tag || 'Home',
@@ -2011,7 +2029,7 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
       shipping_address_line2: order.shippingAddress?.addressLine2 || '',
       city: order.shippingAddress?.city || '',
       state: order.shippingAddress?.state || '',
-      state_code: isInterstate ? '99' : '27',
+      state_code: buyerStateCode,
       pincode: order.shippingAddress?.pincode || '',
       country: 'India',
       currency: 'INR',
@@ -2070,6 +2088,13 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
     }
 
     console.log(`[Supabase SUCCESS] Order ${order.orderNumber} saved into Supabase tables!`);
+
+    // Idempotently decrement live product stock so sold-out items immediately reflect 0 stock
+    if (Array.isArray(order.items) && order.items.length > 0) {
+      await decrementInventoryForOrder(order.orderNumber, order.items).catch(err =>
+        console.warn('[Server] Inventory decrement notice:', err?.message || err)
+      );
+    }
 
     // 4. Dispatch Automated Emails (Customer Tax Invoice & Instant Owner Alert)
     const invoicePayload: InvoiceData = {
@@ -4352,7 +4377,8 @@ app.get('/api/invoices/:number', async (req: Request, res: Response) => {
   }
 
   const items = orderData.order_items || orderData.items || [];
-  const isIntrastate = (orderData.state || '').toLowerCase() === 'maharashtra';
+  const isIntrastate = (orderData.state || '').trim().toLowerCase() === 'maharashtra';
+  const buyerStateCode = getGSTStateCode(orderData.state);
   
   const html = `<!DOCTYPE html>
 <html>
@@ -4378,7 +4404,7 @@ app.get('/api/invoices/:number', async (req: Request, res: Response) => {
   <div class="header">
     <div>
       <div class="title">KONICHIWA MART</div>
-      <p style="margin: 4px 0; font-size: 12px; color: #475569;">Konichiwa Mart Retail Pvt. Ltd.<br>Car's Empire, Sardar Vallabhai Patel Rd, opp. Model Town, near Punjab & Maharashtra Bank, MMRDA Colony, Andheri East, Mumbai, Maharashtra - 400093</p>
+      <p style="margin: 4px 0; font-size: 12px; color: #475569;">${escapeHtmlStr(SELLER_DETAILS.companyName)}<br><strong>GSTIN:</strong> ${escapeHtmlStr(SELLER_DETAILS.gstin)}<br>${escapeHtmlStr(SELLER_DETAILS.addressLine1)}, ${escapeHtmlStr(SELLER_DETAILS.addressLine2)}, ${escapeHtmlStr(SELLER_DETAILS.city)}, ${escapeHtmlStr(SELLER_DETAILS.state)} - ${escapeHtmlStr(SELLER_DETAILS.pincode)} (State Code: ${escapeHtmlStr(SELLER_DETAILS.stateCode)})</p>
     </div>
     <div style="text-align: right;">
       <h2 style="margin: 0; color: #0f172a; font-size: 20px;">TAX INVOICE</h2>
@@ -4403,7 +4429,8 @@ app.get('/api/invoices/:number', async (req: Request, res: Response) => {
       Courier: ${escapeHtmlStr(orderData.courier_partner || 'Blue Dart Air Express')}<br>
       AWB: ${escapeHtmlStr(orderData.awb_number || 'SR-EXP')}<br>
       Payment ID: ${escapeHtmlStr(orderData.razorpay_payment_id || 'N/A')}<br>
-      Mode: ${escapeHtmlStr(orderData.payment_method || 'RAZORPAY')}
+      Mode: ${escapeHtmlStr(orderData.payment_method || 'RAZORPAY')}<br>
+      Place of Supply: ${escapeHtmlStr(orderData.state || 'India')} (Code: ${buyerStateCode})
     </div>
   </div>
   <table>
@@ -4413,7 +4440,7 @@ app.get('/api/invoices/:number', async (req: Request, res: Response) => {
         <th>Description of Goods</th>
         <th class="text-center">HSN</th>
         <th class="text-center">Qty</th>
-        <th class="text-right">Unit Price (₹)</th>
+        <th class="text-right">Unit Price (Incl. Tax) (₹)</th>
         <th class="text-right">Total (₹)</th>
       </tr>
     </thead>
@@ -4421,9 +4448,9 @@ app.get('/api/invoices/:number', async (req: Request, res: Response) => {
       ${items.map((it: any, idx: number) => `
         <tr>
           <td class="text-center">${idx + 1}</td>
-          <td>${it.title || it.name} ${it.shade_name ? '– ' + it.shade_name : ''}</td>
-          <td class="text-center">${it.hsn_code || '3304'}</td>
-          <td class="text-center">${it.quantity || 1}</td>
+          <td>${escapeHtmlStr(it.title || it.name || 'Japanese Skincare Product')}${it.shade_name ? ' – ' + escapeHtmlStr(it.shade_name) : ''}</td>
+          <td class="text-center">${escapeHtmlStr(it.hsn_code || '3304')}</td>
+          <td class="text-center">${Number(it.quantity || 1)}</td>
           <td class="text-right">₹${Number(it.unit_price || 0).toFixed(2)}</td>
           <td class="text-right">₹${Number(it.subtotal || (it.unit_price * it.quantity) || 0).toFixed(2)}</td>
         </tr>
@@ -4432,19 +4459,19 @@ app.get('/api/invoices/:number', async (req: Request, res: Response) => {
   </table>
   <div class="total-box">
     <table>
-      <tr><td>Subtotal:</td><td class="text-right">₹${Number(orderData.subtotal || 0).toFixed(2)}</td></tr>
+      <tr><td>Subtotal (Incl. of all taxes):</td><td class="text-right">₹${Number(orderData.subtotal || 0).toFixed(2)}</td></tr>
       ${isIntrastate ? `
-        <tr><td>CGST (9%):</td><td class="text-right">₹${Number(orderData.cgst || 0).toFixed(2)}</td></tr>
-        <tr><td>SGST (9%):</td><td class="text-right">₹${Number(orderData.sgst || 0).toFixed(2)}</td></tr>
+        <tr><td>Includes CGST (9%):</td><td class="text-right">₹${Number(orderData.cgst || 0).toFixed(2)}</td></tr>
+        <tr><td>Includes SGST (9%):</td><td class="text-right">₹${Number(orderData.sgst || 0).toFixed(2)}</td></tr>
       ` : `
-        <tr><td>IGST (18%):</td><td class="text-right">₹${Number(orderData.igst || 0).toFixed(2)}</td></tr>
+        <tr><td>Includes IGST (18%):</td><td class="text-right">₹${Number(orderData.igst || 0).toFixed(2)}</td></tr>
       `}
       <tr><td>Shipping Fee:</td><td class="text-right">${Number(orderData.shipping_fee || 0) === 0 ? 'FREE' : '₹' + Number(orderData.shipping_fee).toFixed(2)}</td></tr>
       <tr style="font-weight: bold; font-size: 15px; background-color: #f8fafc;"><td>Grand Total:</td><td class="text-right">₹${Number(orderData.total_amount || 0).toFixed(2)}</td></tr>
     </table>
   </div>
   <div class="footer">
-    This is a computer-generated GST Tax Invoice. All authentic Japanese cosmetic preparations are imported under compliant DCGI import registrations.
+    This is a computer-generated GST Tax Invoice issued by ${escapeHtmlStr(SELLER_DETAILS.companyName)} (GSTIN: ${escapeHtmlStr(SELLER_DETAILS.gstin)}). All authentic Japanese cosmetic preparations are imported under compliant DCGI import registrations.
   </div>
 </body>
 </html>`;
@@ -4722,6 +4749,65 @@ async function updateSupabaseInventoryServer(supabase: SupabaseClient, productId
   } catch (err) {
     console.warn('[Server] Supabase inventory update warning:', err);
   }
+}
+
+const deductedOrderNumbers = new Set<string>();
+
+/**
+ * Idempotently decrements live stock in Supabase & local custom catalog upon confirmed order payment.
+ */
+async function decrementInventoryForOrder(orderNumber: string, items: any[]) {
+  const key = (orderNumber || '').trim();
+  if (!key || deductedOrderNumbers.has(key) || !Array.isArray(items) || items.length === 0) {
+    return;
+  }
+  deductedOrderNumbers.add(key);
+
+  // Aggregate quantities by product ID
+  const qtyByProductId = new Map<string, number>();
+  for (const item of items) {
+    const productId = item?.productId || item?.product?.id || item?.id;
+    const qty = Math.max(0, Math.floor(Number(item?.quantity || 0)));
+    if (productId && qty > 0) {
+      qtyByProductId.set(productId, (qtyByProductId.get(productId) || 0) + qty);
+    }
+  }
+  if (qtyByProductId.size === 0) return;
+
+  const liveCatalog = await getActiveServerCatalog();
+  const supabase = getSupabaseServerClient();
+
+  for (const [productId, orderedQty] of qtyByProductId.entries()) {
+    const catalogProd = liveCatalog.find(p => p.id === productId || p.dbId === productId);
+    const currentStock = catalogProd ? Math.max(0, Number(catalogProd.stock ?? 0)) : 0;
+    const nextStock = Math.max(0, currentStock - orderedQty);
+
+    if (supabase) {
+      try {
+        await updateSupabaseInventoryServer(supabase, productId, nextStock);
+        const matchCol = catalogProd?.dbId ? 'id' : 'slug';
+        const matchVal = catalogProd?.dbId || productId;
+        await supabase
+          .from('products')
+          .update({ stock_quantity: nextStock })
+          .eq(matchCol, matchVal);
+      } catch (err: any) {
+        console.warn(`[Inventory] Supabase stock decrement notice for ${productId}:`, err?.message || err);
+      }
+    }
+
+    // Also update local custom_products.json if present
+    try {
+      const customProducts = getCustomProducts();
+      const customIdx = customProducts.findIndex(p => p.id === productId || p.dbId === productId);
+      if (customIdx >= 0) {
+        customProducts[customIdx] = { ...customProducts[customIdx], stock: nextStock };
+        saveCustomProducts(customProducts);
+      }
+    } catch {}
+  }
+
+  console.log(`[Inventory] Decremented live stock for confirmed order ${key} (${qtyByProductId.size} SKU(s)).`);
 }
 
 function mapSupabaseRowToProduct(row: any, inventoryMap?: Record<string, number>): Product {
@@ -5586,7 +5672,14 @@ app.post('/api/reviews/:id/helpful', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const current = getReviewsServer();
-    const updated = current.map(r => r.id === id ? { ...r, helpfulCount: (r.helpfulCount || 0) + 1 } : r);
+    let updatedCount = 0;
+    const updated = current.map(r => {
+      if (r.id === id) {
+        updatedCount = (r.helpfulCount || 0) + 1;
+        return { ...r, helpfulCount: updatedCount };
+      }
+      return r;
+    });
     await saveReviewsServer(updated);
 
     const supabase = getSupabaseServerClient();
@@ -5594,12 +5687,14 @@ app.post('/api/reviews/:id/helpful', async (req: Request, res: Response) => {
       try {
         const { data: revRow } = await supabase.from('reviews').select('helpful_count').eq('id', id).maybeSingle();
         if (revRow) {
-          await supabase.from('reviews').update({ helpful_count: Number(revRow.helpful_count || 0) + 1 }).eq('id', id);
+          const nextDbCount = Number(revRow.helpful_count || 0) + 1;
+          await supabase.from('reviews').update({ helpful_count: nextDbCount }).eq('id', id);
+          if (updatedCount === 0) updatedCount = nextDbCount;
         }
       } catch {}
     }
 
-    return res.json({ success: true, id });
+    return res.json({ success: true, id, helpfulCount: updatedCount });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -5670,28 +5765,7 @@ app.delete('/api/reviews/:id', verifyOperatorAccess, async (req: Request, res: R
   }
 });
 
-/**
- * POST /api/reviews/:id/helpful
- * Increments helpful count.
- */
-app.post('/api/reviews/:id/helpful', async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const current = getReviewsServer();
-    let updatedCount = 0;
-    const updated = current.map(r => {
-      if (r.id === id) {
-        updatedCount = (r.helpfulCount || 0) + 1;
-        return { ...r, helpfulCount: updatedCount };
-      }
-      return r;
-    });
-    await saveReviewsServer(updated);
-    return res.json({ success: true, helpfulCount: updatedCount });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || 'Failed to update helpful count' });
-  }
-});
+
 
 /**
  * GET /api/reels

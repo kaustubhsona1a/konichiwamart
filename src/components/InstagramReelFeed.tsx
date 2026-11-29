@@ -41,11 +41,25 @@ export const InstagramReelFeed: React.FC<InstagramReelFeedProps> = ({
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [likedReels, setLikedReels] = useState<Record<string, boolean>>({});
-  const [addedItemNotice, setAddedItemNotice] = useState<string | null>(null);
+  const [toastNotice, setToastNotice] = useState<string | null>(null);
   const [activeMobileIdx, setActiveMobileIdx] = useState(0);
   const [mobileViewMode, setMobileViewMode] = useState<'carousel' | 'grid'>('carousel');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastNotice(msg);
+    setTimeout(() => setToastNotice(null), 2500);
+  };
+
+  const isProductPurchasable = (product?: Product) => {
+    if (!product) return false;
+    const isComingSoon = Boolean(
+      product.isComingSoon ||
+      (product.badges || []).some(b => typeof b === 'string' && b.toLowerCase().includes('coming soon'))
+    );
+    return !isComingSoon && (product.stock ?? 0) > 0;
+  };
 
   const toggleLike = (id: string) => {
     setLikedReels(prev => ({
@@ -56,9 +70,12 @@ export const InstagramReelFeed: React.FC<InstagramReelFeedProps> = ({
 
   const handleShopProduct = (product: Product, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!isProductPurchasable(product)) {
+      showToast(product.isComingSoon ? `"${product.title}" is Coming Soon!` : `"${product.title}" is currently Out of Stock.`);
+      return;
+    }
     onAddToCart(product);
-    setAddedItemNotice(product.title);
-    setTimeout(() => setAddedItemNotice(null), 2500);
+    showToast(`Added "${product.title}" to Cart!`);
   };
 
   const openReelModal = (reel: ReelItem) => {
@@ -259,9 +276,15 @@ export const InstagramReelFeed: React.FC<InstagramReelFeedProps> = ({
                   </div>
 
                   <button
+                    type="button"
                     onClick={(e) => handleShopProduct(featuredProduct, e)}
-                    className="w-7 h-7 sm:w-6 sm:h-6 rounded-lg bg-pink-600 text-white flex items-center justify-center flex-shrink-0 hover:bg-pink-500 transition-colors cursor-pointer shadow-xs active:scale-90"
-                    title="Add to Cart"
+                    disabled={!isProductPurchasable(featuredProduct)}
+                    className={`w-7 h-7 sm:w-6 sm:h-6 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors shadow-xs ${
+                      isProductPurchasable(featuredProduct)
+                        ? 'bg-pink-600 text-white hover:bg-pink-500 cursor-pointer active:scale-90'
+                        : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                    }`}
+                    title={isProductPurchasable(featuredProduct) ? 'Add to Cart' : 'Out of Stock'}
                   >
                     <ShoppingBag className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                   </button>
@@ -474,8 +497,7 @@ export const InstagramReelFeed: React.FC<InstagramReelFeedProps> = ({
                   e.stopPropagation();
                   const shareUrl = activeReelModal.instagramUrl || activeReelModal.videoUrl || window.location.href;
                   navigator.clipboard?.writeText(shareUrl);
-                  setAddedItemNotice('Reel link copied to clipboard!');
-                  setTimeout(() => setAddedItemNotice(null), 2500);
+                  showToast('Reel link copied to clipboard!');
                 }}
                 className="flex flex-col items-center gap-1 text-white cursor-pointer"
                 title="Share Reel Link"
@@ -530,11 +552,17 @@ export const InstagramReelFeed: React.FC<InstagramReelFeedProps> = ({
                     </div>
 
                     <button
+                      type="button"
                       onClick={(e) => handleShopProduct(prod, e)}
-                      className="py-2 px-3 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-pink-600/25 transition-all flex-shrink-0 cursor-pointer active:scale-95"
+                      disabled={!isProductPurchasable(prod)}
+                      className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all flex-shrink-0 ${
+                        isProductPurchasable(prod)
+                          ? 'bg-pink-600 hover:bg-pink-500 text-white shadow-md shadow-pink-600/25 cursor-pointer active:scale-95'
+                          : 'bg-slate-200 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-not-allowed'
+                      }`}
                     >
                       <ShoppingBag className="w-3.5 h-3.5" />
-                      <span>Add</span>
+                      <span>{isProductPurchasable(prod) ? 'Add' : (prod.isComingSoon ? 'Soon' : 'Sold Out')}</span>
                     </button>
                   </div>
                 );
@@ -548,10 +576,10 @@ export const InstagramReelFeed: React.FC<InstagramReelFeedProps> = ({
       )}
 
       {/* Temporary Toast Notice */}
-      {addedItemNotice && (
+      {toastNotice && (
         <div className="fixed bottom-6 right-6 z-50 bg-pink-600 text-white border border-pink-400 text-xs font-semibold py-2.5 px-4 rounded-full shadow-2xl shadow-pink-600/30 flex items-center gap-2 animate-in fade-in slide-in-from-bottom-3">
           <Check className="w-4 h-4 text-emerald-400" />
-          <span>Added "{addedItemNotice}" to Cart!</span>
+          <span>{toastNotice}</span>
         </div>
       )}
 

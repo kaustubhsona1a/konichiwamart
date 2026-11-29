@@ -114,7 +114,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
         {/* Wishlist Button - Touch optimized */}
         <button
+          type="button"
           onClick={(e) => {
+            e.preventDefault();
             e.stopPropagation();
             onToggleWishlist(product.id);
           }}
@@ -176,6 +178,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <button
             type="button"
             onClick={(e) => {
+              e.preventDefault();
               e.stopPropagation();
               onSelect(product);
             }}

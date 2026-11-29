@@ -83,6 +83,7 @@ interface AccountPortalProps {
   isOpen: boolean;
   onClose: () => void;
   profile: UserProfile;
+  products?: Product[];
   onUpdateProfile: (profile: UserProfile) => void;
   onViewInvoice: (order: Order) => void;
   onAddToCart: (product: Product) => void;
@@ -95,6 +96,7 @@ export const AccountPortal: React.FC<AccountPortalProps> = ({
   isOpen,
   onClose,
   profile,
+  products,
   onUpdateProfile,
   onViewInvoice,
   onAddToCart,
@@ -113,22 +115,43 @@ export const AccountPortal: React.FC<AccountPortalProps> = ({
   const [pincode, setPincode] = useState('400050');
   const [tag, setTag] = useState<'Home' | 'Office'>('Home');
 
-  // Keep form synced with active profile
+  // Keep ref to latest profile so concurrent async order/address syncs never overwrite each other
+  const profileRef = React.useRef<UserProfile>(profile);
+  profileRef.current = profile;
+
   const [isSyncingOrders, setIsSyncingOrders] = useState(false);
 
+  // Lock body scroll and close on Escape when portal is open
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
   const syncOrders = React.useCallback(async () => {
-    if (!profile.email) return;
+    const latest = profileRef.current;
+    if (!latest.email) return;
     setIsSyncingOrders(true);
     try {
-      const fetchedOrders = await fetchCustomerOrdersFromSupabase(profile.id, profile.email);
+      const fetchedOrders = await fetchCustomerOrdersFromSupabase(latest.id, latest.email);
       if (Array.isArray(fetchedOrders)) {
+        const current = profileRef.current;
         const map = new Map<string, Order>();
         fetchedOrders.forEach(o => {
           const norm = normalizeOrder(o);
           const key = norm.orderNumber || norm.id;
           if (key) map.set(key, norm);
         });
-        (profile.orders || []).forEach(o => {
+        (current.orders || []).forEach(o => {
           const norm = normalizeOrder(o);
           const key = norm.orderNumber || norm.id;
           if (key && !map.has(key)) map.set(key, norm);
@@ -136,17 +159,19 @@ export const AccountPortal: React.FC<AccountPortalProps> = ({
         const combined = Array.from(map.values()).sort(
           (a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime()
         );
-        onUpdateProfile({
-          ...profile,
+        const merged = {
+          ...current,
           orders: combined
-        });
+        };
+        profileRef.current = merged;
+        onUpdateProfile(merged);
       }
     } catch (err) {
       console.warn('[AccountPortal Order Sync Warning]:', err);
     } finally {
       setIsSyncingOrders(false);
     }
-  }, [profile, onUpdateProfile]);
+  }, [profile.id, profile.email, onUpdateProfile]);
 
   // Real-time synchronization when viewing orders: auto-poll and listen to window focus/custom events
   React.useEffect(() => {
@@ -154,7 +179,9 @@ export const AccountPortal: React.FC<AccountPortalProps> = ({
 
     // 1. Refresh when window gains focus or tab becomes visible
     const handleFocus = () => {
-      syncOrders();
+      if (document.visibilityState === 'visible') {
+        syncOrders();
+      }
     };
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleFocus);
@@ -183,34 +210,47 @@ export const AccountPortal: React.FC<AccountPortalProps> = ({
   React.useEffect(() => {
     if (profile.name) setFullName(profile.name);
     if (profile.phone) setPhone(profile.phone);
-    if (isOpen && profile.email) {
-      // Sync addresses
-      fetchCustomerAddressesFromSupabase(profile.id, profile.email).then((addrs) => {
-        if (Array.isArray(addrs) && addrs.length > 0) {
-          const map = new Map<string, UserAddress>();
-          addrs.forEach(a => {
-            const sig = `${(a.addressLine1 || '').trim()}_${(a.pincode || '').trim()}`.toLowerCase();
-            if (sig !== '_') map.set(sig, a);
-          });
-          (profile.addresses || []).forEach(a => {
-            const sig = `${(a.addressLine1 || '').trim()}_${(a.pincode || '').trim()}`.toLowerCase();
-            if (sig !== '_' && !map.has(sig)) map.set(sig, a);
-          });
-          onUpdateProfile({
-            ...profile,
-            addresses: Array.from(map.values())
-          });
-        }
-      }).catch(() => {});
+  }, [profile.name, profile.phone]);
 
-      // Sync orders
-      syncOrders();
-    }
-  }, [profile.name, profile.phone, isOpen]);
+  React.useEffect(() => {
+    if (!isOpen || !profile.email) return;
+    let cancelled = false;
+
+    // Sync addresses using latest profileRef so it never overwrites synced orders
+    fetchCustomerAddressesFromSupabase(profile.id, profile.email).then((addrs) => {
+      if (cancelled) return;
+      if (Array.isArray(addrs) && addrs.length > 0) {
+        const current = profileRef.current;
+        const map = new Map<string, UserAddress>();
+        addrs.forEach(a => {
+          const sig = `${(a.addressLine1 || '').trim()}_${(a.pincode || '').trim()}`.toLowerCase();
+          if (sig !== '_') map.set(sig, a);
+        });
+        (current.addresses || []).forEach(a => {
+          const sig = `${(a.addressLine1 || '').trim()}_${(a.pincode || '').trim()}`.toLowerCase();
+          if (sig !== '_' && !map.has(sig)) map.set(sig, a);
+        });
+        const merged = {
+          ...current,
+          addresses: Array.from(map.values())
+        };
+        profileRef.current = merged;
+        onUpdateProfile(merged);
+      }
+    }).catch(() => {});
+
+    // Sync orders
+    syncOrders();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, profile.id, profile.email, syncOrders, onUpdateProfile]);
 
   if (!isOpen) return null;
 
-  const wishlistedProducts = PRODUCTS.filter(p => profile.wishlistIds.includes(p.id));
+  const catalog = products && products.length > 0 ? products : PRODUCTS;
+  const wishlistedProducts = catalog.filter(p => profile.wishlistIds.includes(p.id));
 
   const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -283,7 +323,10 @@ export const AccountPortal: React.FC<AccountPortalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
+      onClick={onClose}
+    >
       
       {/* Account Modal Container */}
       <div 
@@ -721,30 +764,53 @@ export const AccountPortal: React.FC<AccountPortalProps> = ({
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                {wishlistedProducts.map((prod) => (
+                {wishlistedProducts.map((prod) => {
+                  const isComingSoon = Boolean(prod.isComingSoon || prod.badges?.some(b => /coming\s*soon/i.test(b)));
+                  const isOutOfStock = !isComingSoon && (typeof prod.stock === 'number' ? prod.stock <= 0 : false);
+                  const isUnavailable = isComingSoon || isOutOfStock;
+                  return (
                   <div key={prod.id} className="p-3 rounded-2xl bg-stone-50/70 dark:bg-zinc-950/60 border border-stone-200 dark:border-zinc-800 space-y-2">
                     <img
                       src={prod.image}
                       alt={prod.title}
-                      className="w-full aspect-square object-contain rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 p-2 shadow-2xs"
+                      className={`w-full aspect-square object-contain rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 p-2 shadow-2xs ${isUnavailable ? 'opacity-70 grayscale-[20%]' : ''}`}
                       referrerPolicy="no-referrer"
                     />
                     <div>
                       <div className="font-serif text-xs font-semibold text-slate-900 dark:text-white truncate">
                         {prod.title}
                       </div>
-                      <div className="font-display font-bold text-xs text-pink-600 dark:text-pink-400 mt-0.5">
-                        {formatINR(prod.price)}
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <div className="font-display font-bold text-xs text-pink-600 dark:text-pink-400">
+                          {formatINR(prod.price)}
+                        </div>
+                        {isComingSoon ? (
+                          <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+                            Coming Soon
+                          </span>
+                        ) : isOutOfStock ? (
+                          <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
+                            Out of Stock
+                          </span>
+                        ) : null}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 pt-1">
                       <button
-                        onClick={() => onAddToCart(prod)}
-                        className="flex-1 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors"
+                        type="button"
+                        disabled={isUnavailable}
+                        onClick={() => {
+                          if (!isUnavailable) onAddToCart(prod);
+                        }}
+                        className={`flex-1 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 shadow-xs transition-colors ${
+                          isUnavailable
+                            ? 'bg-stone-200 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-not-allowed'
+                            : 'bg-pink-600 hover:bg-pink-500 text-white cursor-pointer'
+                        }`}
                       >
                         <ShoppingBag className="w-3 h-3" />
-                        <span>Move to Bag</span>
+                        <span>{isComingSoon ? 'Coming Soon' : isOutOfStock ? 'Out of Stock' : 'Move to Bag'}</span>
                       </button>
                       <button
                         onClick={() => onRemoveWishlist(prod.id)}
@@ -755,7 +821,8 @@ export const AccountPortal: React.FC<AccountPortalProps> = ({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

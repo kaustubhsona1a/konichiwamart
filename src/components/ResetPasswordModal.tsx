@@ -6,12 +6,14 @@ interface ResetPasswordModalProps {
   isOpen: boolean;
   onClose: () => void;
   onPasswordUpdated: (email?: string) => void;
+  initialEmail?: string;
 }
 
 export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
   isOpen,
   onClose,
-  onPasswordUpdated
+  onPasswordUpdated,
+  initialEmail
 }) => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -32,22 +34,40 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') return;
 
+    // Reset transient modal state each time modal opens
+    setPassword('');
+    setConfirmPassword('');
+    setErrorMessage(null);
+    setSuccess(false);
+    setLoading(false);
+    setIsLinkVerified(false);
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     const searchParams = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
 
     const th = searchParams.get('token_hash') || '';
-    const em = searchParams.get('email') || '';
+    const em = searchParams.get('email') || initialEmail || '';
     const otp = searchParams.get('otp') || '';
     const at = hashParams.get('access_token') || searchParams.get('access_token') || '';
     const rt = hashParams.get('refresh_token') || searchParams.get('refresh_token') || '';
 
-    if (th) setTokenHash(th);
-    if (em) setEmailParam(em);
-    if (otp) setOtpCode(otp);
-    if (at) setAccessToken(at);
-    if (rt) setRefreshToken(rt);
+    setTokenHash(th);
+    if (em) setEmailParam(em.trim().toLowerCase());
+    setOtpCode(otp);
+    setAccessToken(at);
+    setRefreshToken(rt);
 
-    // If token_hash exists in URL, perform proactive background verification with Supabase Auth
+    // If token_hash exists in URL, perform proactive background verification
     if (th) {
       setIsVerifyingLink(true);
       const client = getSupabaseClient();
@@ -71,7 +91,12 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
         setIsVerifyingLink(false);
       }
     }
-  }, [isOpen]);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, initialEmail, onClose]);
 
   if (!isOpen) return null;
 
@@ -107,6 +132,7 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
       }
 
       let updatedUserEmail = emailParam;
+      let updatedUserIdentity: { id?: string; email?: string; name?: string; phone?: string } = { email: emailParam };
       let updatedSuccess = false;
 
       // Method 1: Client-side Supabase updateUser
@@ -130,6 +156,12 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
           const { data, error } = await client.auth.updateUser({ password });
           if (!error && data?.user) {
             updatedUserEmail = data.user.email || emailParam;
+            updatedUserIdentity = {
+              id: data.user.id,
+              email: updatedUserEmail,
+              name: data.user.user_metadata?.full_name || data.user.user_metadata?.name || updatedUserEmail.split('@')[0],
+              phone: data.user.user_metadata?.phone || data.user.phone || ''
+            };
             updatedSuccess = true;
           }
         } catch (clientErr) {
@@ -160,19 +192,29 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
           throw new Error(data.error || 'Failed to update password. Password reset link may be invalid or expired.');
         }
         updatedUserEmail = data.user?.email || emailParam;
+        updatedUserIdentity = {
+          id: data.user?.id,
+          email: updatedUserEmail,
+          name: data.user?.name || data.user?.user_metadata?.full_name || data.user?.user_metadata?.name || updatedUserEmail.split('@')[0],
+          phone: data.user?.phone || data.user?.user_metadata?.phone || ''
+        };
         updatedSuccess = true;
       }
 
-      // Auto-persist customer session in localStorage so user is seamlessly logged in
+      // Auto-persist complete customer session in localStorage so user is seamlessly logged in
       if (updatedUserEmail) {
         try {
           const stored = localStorage.getItem('km_customer_session');
           const prev = stored ? JSON.parse(stored) : {};
-          localStorage.setItem('km_customer_session', JSON.stringify({
+          const mergedSession = {
             ...prev,
+            id: updatedUserIdentity.id || prev.id || `cust_${Date.now()}`,
             email: updatedUserEmail,
+            name: updatedUserIdentity.name || prev.name || updatedUserEmail.split('@')[0],
+            phone: updatedUserIdentity.phone || prev.phone || '',
             loggedInAt: new Date().toISOString()
-          }));
+          };
+          localStorage.setItem('km_customer_session', JSON.stringify(mergedSession));
         } catch {}
       }
 

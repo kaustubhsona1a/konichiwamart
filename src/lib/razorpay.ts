@@ -379,37 +379,38 @@ export const createValidatedCheckoutOrder = async (payload: {
   shippingAddress: { addressLine1: string; addressLine2?: string; city: string; state: string; pincode: string };
   discountCode?: string;
 }) => {
+  let res: Response;
   try {
-    const res = await fetch('/api/checkout/create-order', {
+    res = await fetch('/api/checkout/create-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
-    if (res.ok) {
-      const data = await safeParseJson(res);
-      if (data && data.success) return data;
-    }
   } catch (err: any) {
-    console.warn('Server create-order endpoint unavailable or static hosting:', err);
+    console.error('Could not reach checkout order validation service:', err);
+    throw new Error('Unable to verify item availability with our server right now. Please check your connection and try again.');
   }
 
-  // Client-side fallback calculation when server API is unavailable on static hosting
-  const subtotal = payload.items.reduce((s: number, i: any) => s + ((i.price || 1580) * i.quantity), 0);
-  let grandTotal = 0;
-  if (payload.discountCode === '18MONKEYS') {
-    grandTotal = 1;
-  } else {
-    const shippingFee = subtotal >= 1500 ? 0 : 150;
-    grandTotal = subtotal + shippingFee;
-    // Add real PROMO_CODES parsing if needed, skipping for fallback simplicity
+  let data: any = null;
+  try {
+    data = await safeParseJson(res);
+  } catch (parseErr: any) {
+    if (!res.ok) {
+      throw new Error(parseErr?.message || `Checkout validation failed (HTTP ${res.status}). Please try again.`);
+    }
   }
-  
-  const uniqueSuffix = Math.floor(100000 + Math.random() * 900000).toString();
-  return {
-    success: true,
-    amount: Math.round(grandTotal * 100),
-    orderNumber: `KM-ORD-26${uniqueSuffix}`,
-    invoiceNumber: `KM-INV-26${uniqueSuffix}`,
-    razorpayOrderId: ''
-  };
+
+  if (res.ok && data && data.success) {
+    return data;
+  }
+
+  // NEVER silently fall back when the server rejects an order (e.g. HTTP 409 Out of Stock or 400 validation error)
+  const rejectionError: any = new Error(
+    data?.error || `Unable to verify your order (HTTP ${res.status}). Please refresh your bag and try again.`
+  );
+  rejectionError.status = res.status;
+  if (Array.isArray(data?.stockConflicts)) {
+    rejectionError.stockConflicts = data.stockConflicts;
+  }
+  throw rejectionError;
 };

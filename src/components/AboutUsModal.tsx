@@ -9,10 +9,12 @@ import {
   MapPin, 
   CheckCircle2,
   ExternalLink,
-  Star
+  Star,
+  Instagram
 } from 'lucide-react';
 import { KonichiwaMartLogo } from './KonichiwaMartLogo';
 import { STORE_LOCATION_CONFIG } from '../data/storeLocation';
+import { SELLER_DETAILS } from '../lib/invoice';
 
 interface AboutUsModalProps {
   isOpen: boolean;
@@ -130,8 +132,8 @@ export const AboutUsModal: React.FC<AboutUsModalProps> = ({
                 </p>
               </div>
 
-              {/* Founder Signoff */}
-              <div className="pt-3 border-t border-pink-200/60 dark:border-zinc-750 flex items-center justify-between">
+              {/* Founder Signoff & Story Reel CTA */}
+              <div className="pt-3 border-t border-pink-200/60 dark:border-zinc-750 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="font-serif font-bold text-base text-slate-900 dark:text-white">
                     Roshni 🌸
@@ -140,9 +142,16 @@ export const AboutUsModal: React.FC<AboutUsModalProps> = ({
                     Founder, Konichiwa Mart &bull; Born in Okinawa, Living in India
                   </span>
                 </div>
-                <div className="text-[10px] font-mono font-semibold px-2 py-1 rounded-lg bg-white/80 dark:bg-zinc-800 text-pink-700 dark:text-pink-300 border border-pink-200 dark:border-zinc-700">
-                  心を込めて
-                </div>
+                <a
+                  href="https://www.instagram.com/p/DgC9Qu6s1wW/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-white text-[11px] font-semibold shadow-xs transition-all"
+                >
+                  <Instagram className="w-3.5 h-3.5" />
+                  <span>Watch Founder Story Reel</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
               </div>
             </div>
           </div>
@@ -216,7 +225,7 @@ export const AboutUsModal: React.FC<AboutUsModalProps> = ({
             </div>
             <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold flex-shrink-0">
               <CheckCircle2 className="w-4 h-4" />
-              <span>Registered Importer</span>
+              <span>Registered Importer &bull; GSTIN: <span className="font-mono">{SELLER_DETAILS.gstin}</span></span>
             </div>
           </div>
 

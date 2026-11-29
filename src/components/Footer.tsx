@@ -576,12 +576,15 @@ export const Footer: React.FC<FooterProps> = ({
         </div>
 
         {/* Bottom Strip - Triple tap also enabled on copyright */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-zinc-400">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-zinc-400">
           <div 
             onClick={handleSecretTripleTap}
             className="select-none cursor-default"
           >
             © {new Date().getFullYear()} Konichiwa_Mart. All rights reserved. Authentic Japanese Skincare Essentials.
+          </div>
+          <div className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">
+            GSTIN: <span className="font-semibold text-slate-700 dark:text-zinc-200">27DORPK4942F1ZJ</span>
           </div>
         </div>
 

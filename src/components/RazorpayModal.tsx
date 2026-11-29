@@ -136,8 +136,42 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
   const taxableAmount = Math.max(0, subtotal - effectiveDiscountAmount);
   const grandTotal = Math.max(0, taxableAmount + effectiveShippingFee);
   const amountInPaise = Math.round(grandTotal * 100);
-  const cgst = Math.round(taxableAmount * 0.09);
-  const sgst = Math.round(taxableAmount * 0.09);
+  const includedGst = Math.round(taxableAmount - (taxableAmount / 1.18));
+  const cgst = Math.round(includedGst / 2);
+  const sgst = includedGst - cgst;
+
+  // Client pre-flight check against live synced catalog stock (authoritative check also runs on server)
+  const getClientStockError = (): string | null => {
+    if (!items || items.length === 0) {
+      return 'Your bag is empty. Please add at least one in-stock product to continue.';
+    }
+    const aggregated = new Map<string, { title: string; stock: number; isComingSoon: boolean; qty: number }>();
+    for (const item of items) {
+      const prev = aggregated.get(item.product.id);
+      const isComingSoon = Boolean(
+        item.product.isComingSoon ||
+        (item.product.badges || []).some(b => typeof b === 'string' && b.toLowerCase().includes('coming soon'))
+      );
+      aggregated.set(item.product.id, {
+        title: item.product.title,
+        stock: Math.max(0, Number(item.product.stock ?? 0)),
+        isComingSoon,
+        qty: (prev?.qty || 0) + item.quantity
+      });
+    }
+    for (const entry of aggregated.values()) {
+      if (entry.isComingSoon) {
+        return `"${entry.title}" is Coming Soon and cannot be purchased yet. Please remove it from your bag.`;
+      }
+      if (entry.stock <= 0) {
+        return `"${entry.title}" is currently Out of Stock. Please remove it from your bag before paying.`;
+      }
+      if (entry.qty > entry.stock) {
+        return `Only ${entry.stock} unit${entry.stock === 1 ? '' : 's'} of "${entry.title}" available in stock. Please adjust the quantity in your bag.`;
+      }
+    }
+    return null;
+  };
 
   // GA4 Checkout Funnel Tracking (begin_checkout, add_shipping_info, add_payment_info)
   useEffect(() => {
@@ -634,6 +668,11 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
 
   // Simulated Test Payment (Instant confirmation, GST Tax Invoice PDF generation, email dispatch)
   const handleSimulatePayment = async () => {
+    const stockErr = getClientStockError();
+    if (stockErr) {
+      setPaymentError(stockErr);
+      return;
+    }
     setIsProcessing(true);
     setPaymentError(null);
     setStatusMessage('Generating verified test payment and official GST Tax Invoice...');
@@ -685,6 +724,12 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
 
   // Launch Razorpay Standard Web Checkout
   const handleStartRazorpayCheckout = async () => {
+    const stockErr = getClientStockError();
+    if (stockErr) {
+      setPaymentError(stockErr);
+      return;
+    }
+
     if (amountInPaise < 100) {
       setPaymentError('Minimum order amount for Razorpay checkout is ₹1.00 (100 paise).');
       return;
@@ -816,7 +861,7 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
           setIsProcessing(false);
           setStatusMessage('');
           if (err && (err.toLowerCase().includes('auth') || err.toLowerCase().includes('bad_request'))) {
-            setPaymentError('Razorpay Notice: Authentication failed. Your Razorpay Key ID & Secret were rejected by the Razorpay API. Please generate a fresh pair of live keys in your Razorpay dashboard and update them in your AI Studio secrets.');
+            setPaymentError('Payment gateway is temporarily unavailable. Please try again in a moment or contact support at info@konichiwamart.com.');
           } else {
             setPaymentError(err || 'Payment transaction encountered an issue. Please try again.');
           }
@@ -828,10 +873,12 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
       setIsProcessing(false);
       setStatusMessage('');
       const msg = serverErr?.message || '';
-      if (msg.toLowerCase().includes('auth') || msg.toLowerCase().includes('bad_request')) {
-        setPaymentError('Razorpay Notice: Authentication failed. Your Razorpay Key ID & Secret were rejected by the Razorpay API. Please generate a fresh pair of live keys in your Razorpay dashboard and update them in your AI Studio secrets.');
+      if (serverErr?.status === 409 || Array.isArray(serverErr?.stockConflicts)) {
+        setPaymentError(msg || 'One or more items in your bag are out of stock. Please review your bag and try again.');
+      } else if (msg.toLowerCase().includes('auth') || msg.toLowerCase().includes('bad_request')) {
+        setPaymentError('Payment gateway is temporarily unavailable. Please try again shortly or reach out to info@konichiwamart.com.');
       } else {
-        setPaymentError("Vercel Server Timeout or Backend Error: " + (msg || 'API Failed'));
+        setPaymentError(msg || 'Unable to verify your order right now. Please check your bag and try again.');
       }
     }
   };
