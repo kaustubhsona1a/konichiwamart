@@ -666,8 +666,12 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
     };
   };
 
-  // Simulated Test Payment (Instant confirmation, GST Tax Invoice PDF generation, email dispatch)
+  // Simulated Test Payment (Strictly disabled whenever real Razorpay credentials are active)
   const handleSimulatePayment = async () => {
+    if (isRazorpayConfigured || keyId.startsWith('rzp_live_')) {
+      setPaymentError('Live payment gateway is active. Please complete payment through Razorpay.');
+      return;
+    }
     const stockErr = getClientStockError();
     if (stockErr) {
       setPaymentError(stockErr);
@@ -687,11 +691,6 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
       setCurrentStep('SUCCESS');
       setIsProcessing(false);
 
-      const activeCustomerId = userProfile?.id || getActiveCustomerSession()?.id;
-      saveOrderToSupabase(demoOrder, activeCustomerId).catch((err) => {
-        console.warn('[Supabase Sync Warning]:', err);
-      });
-
       confetti({
         particleCount: 110,
         spread: 90,
@@ -699,22 +698,31 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
         colors: ['#EC4899', '#F472B6', '#FB7185', '#FBBF24']
       });
 
-      await dispatchInvoiceEmail({
-        email: demoOrder.customerEmail || email.trim(),
-        invoiceNumber: demoOrder.invoiceNumber,
-        orderNumber: demoOrder.orderNumber,
-        customerName: fullName || 'Valued Customer',
-        totalAmount: grandTotal,
-        items: demoOrder.items.map(it => ({
-          name: it.title,
-          sku: 'JPN-BEAUTY',
-          hsn: '33049900',
-          quantity: it.quantity,
-          unitPrice: it.price,
-          totalPrice: it.price * it.quantity
-        })),
-        address: demoOrder.shippingAddress
+      const activeCustomerId = userProfile?.id || getActiveCustomerSession()?.id;
+      const savedViaServer = await saveOrderToSupabase(demoOrder, activeCustomerId).catch((err) => {
+        console.warn('[Supabase Sync Warning]:', err);
+        return false;
       });
+
+      // Only send fallback client invoice email if authoritative /api/save-order did not already dispatch it
+      if (!savedViaServer) {
+        await dispatchInvoiceEmail({
+          email: demoOrder.customerEmail || email.trim(),
+          invoiceNumber: demoOrder.invoiceNumber,
+          orderNumber: demoOrder.orderNumber,
+          customerName: fullName || 'Valued Customer',
+          totalAmount: grandTotal,
+          items: demoOrder.items.map(it => ({
+            name: it.title,
+            sku: 'JPN-BEAUTY',
+            hsn: '33049900',
+            quantity: it.quantity,
+            unitPrice: it.price,
+            totalPrice: it.price * it.quantity
+          })),
+          address: demoOrder.shippingAddress
+        });
+      }
 
       setTimeout(() => {
         onPaymentSuccess(demoOrder);
@@ -810,15 +818,10 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
             createdOrder.orderNumber = validatedServerOrder.orderNumber;
             createdOrder.invoiceNumber = validatedServerOrder.invoiceNumber;
           }
+          createdOrder.razorpayOrderId = paymentPayload.razorpay_order_id || validatedServerOrder.razorpayOrderId;
 
           setConfirmedOrder(createdOrder);
           setCurrentStep('SUCCESS');
-
-          // Persist order and items into Supabase tables
-          const activeCustomerId = userProfile?.id || getActiveCustomerSession()?.id;
-          saveOrderToSupabase(createdOrder, activeCustomerId).catch((err) => {
-            console.warn('[Supabase Sync Warning]:', err);
-          });
 
           // Confetti celebration
           confetti({
@@ -828,23 +831,32 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
             colors: ['#EC4899', '#F472B6', '#FB7185', '#FBBF24']
           });
 
-          // Trigger real invoice email dispatch to customer email
-          await dispatchInvoiceEmail({
-            email: createdOrder.customerEmail || email.trim(),
-            invoiceNumber: createdOrder.invoiceNumber,
-            orderNumber: createdOrder.orderNumber,
-            customerName: fullName,
-            totalAmount: validatedServerOrder.grandTotal || grandTotal,
-            items: createdOrder.items.map(it => ({
-              name: it.title,
-              sku: 'JPN-BEAUTY',
-              hsn: '33049900',
-              quantity: it.quantity,
-              unitPrice: it.price,
-              totalPrice: it.price * it.quantity
-            })),
-            address: createdOrder.shippingAddress
+          // Persist order and items into Supabase tables (database-first authoritative server save)
+          const activeCustomerId = userProfile?.id || getActiveCustomerSession()?.id;
+          const savedViaServer = await saveOrderToSupabase(createdOrder, activeCustomerId).catch((err) => {
+            console.warn('[Supabase Sync Warning]:', err);
+            return false;
           });
+
+          // Only dispatch client fallback invoice email if /api/save-order did not already send it
+          if (!savedViaServer) {
+            await dispatchInvoiceEmail({
+              email: createdOrder.customerEmail || email.trim(),
+              invoiceNumber: createdOrder.invoiceNumber,
+              orderNumber: createdOrder.orderNumber,
+              customerName: fullName,
+              totalAmount: validatedServerOrder.grandTotal || grandTotal,
+              items: createdOrder.items.map(it => ({
+                name: it.title,
+                sku: 'JPN-BEAUTY',
+                hsn: '33049900',
+                quantity: it.quantity,
+                unitPrice: it.price,
+                totalPrice: it.price * it.quantity
+              })),
+              address: createdOrder.shippingAddress
+            });
+          }
 
           setTimeout(() => {
             onPaymentSuccess(createdOrder);
@@ -854,7 +866,7 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
           clearTimeout(watchdogTimer);
           setIsProcessing(false);
           setStatusMessage('');
-          setPaymentError('Payment window was closed. You can retry or use test simulation.');
+          setPaymentError('Payment window was closed. You can safely retry payment whenever you are ready.');
         },
         onError: (err: string) => {
           clearTimeout(watchdogTimer);
@@ -1310,18 +1322,6 @@ export const RazorpayModal: React.FC<RazorpayModalProps> = ({
                     <strong className="block font-semibold">Payment Notification</strong>
                     <span>{paymentError}</span>
                   </div>
-                </div>
-                <div className="pt-2 border-t border-rose-200 dark:border-rose-900 flex items-center justify-between">
-                  <span className="text-[11px] text-rose-700 dark:text-rose-300">Test the complete order confirmation & invoice flow:</span>
-                  <button
-                    type="button"
-                    onClick={handleSimulatePayment}
-                    disabled={isProcessing}
-                    className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-[11px] cursor-pointer shadow-xs transition-colors flex items-center gap-1"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    <span>Simulate Test Payment</span>
-                  </button>
                 </div>
               </div>
             )}

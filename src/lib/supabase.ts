@@ -875,41 +875,61 @@ export function mapSupabaseRowToOrder(row: any): Order {
   return normalizeOrder(mappedOrder);
 }
 
-export const fetchAllOrdersFromSupabase = async (): Promise<Order[]> => {
+export interface OrdersFetchResult {
+  orders: Order[];
+  error: string | null;
+}
+
+const UNPAID_ORDER_STATUSES = new Set(['pending', 'unpaid', 'abandoned']);
+const isPaidOrConfirmedRow = (row: any): boolean =>
+  !UNPAID_ORDER_STATUSES.has(String(row?.status || '').toLowerCase());
+
+export const fetchAllOrdersWithStatus = async (): Promise<OrdersFetchResult> => {
   if (!isVerifiedOperator()) {
-    return [];
+    return { orders: [], error: 'Operator session required to load orders.' };
   }
+
+  let serverError: string | null = null;
 
   // 1. First attempt: authoritative server-side endpoint
   try {
     const res = await fetch('/api/admin/orders', {
       headers: { 'Accept': 'application/json', ...getOperatorAuthHeaders() }
     });
-    if (res.ok) {
-      const contentType = res.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        const data = await res.json();
-        if (data && data.success && Array.isArray(data.orders) && data.orders.length > 0) {
-          return data.orders;
-        }
-      }
+    const contentType = res.headers.get('content-type') || '';
+    const data = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
+
+    if (res.ok && data && data.success && Array.isArray(data.orders)) {
+      return { orders: data.orders, error: null };
     }
-  } catch (err) {
+
+    serverError = data?.error || `Orders server sync failed (HTTP ${res.status}).`;
+    console.warn('[Orders Fetch] Server endpoint returned error:', serverError);
+  } catch (err: any) {
+    serverError = err?.message || 'Unable to reach orders API server.';
     console.warn('[Orders Fetch] Server endpoint fetch issue, trying client Supabase:', err);
   }
 
-  // 2. Second attempt: Client-side Supabase client with guaranteed initialization
+  // 2. Second attempt: Client-side Supabase client with guaranteed initialization (paid/confirmed rows only)
   try {
     const client = (await ensureSupabaseClient()) || getSupabaseClient();
-    if (!client) return [];
+    if (!client) {
+      return {
+        orders: [],
+        error: serverError || 'Database connection is unavailable. Please check Supabase configuration.'
+      };
+    }
 
     const { data, error } = await client
       .from('orders')
       .select('*, order_items(*)')
       .order('created_at', { ascending: false });
 
-    if (!error && Array.isArray(data) && data.length > 0) {
-      return data.map(mapSupabaseRowToOrder);
+    if (!error && Array.isArray(data)) {
+      return {
+        orders: data.filter(isPaidOrConfirmedRow).map(mapSupabaseRowToOrder),
+        error: null
+      };
     }
 
     if (error) {
@@ -919,16 +939,35 @@ export const fetchAllOrdersFromSupabase = async (): Promise<Order[]> => {
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (!simpleError && Array.isArray(simpleData) && simpleData.length > 0) {
-        return simpleData.map(mapSupabaseRowToOrder);
+      if (!simpleError && Array.isArray(simpleData)) {
+        return {
+          orders: simpleData.filter(isPaidOrConfirmedRow).map(mapSupabaseRowToOrder),
+          error: null
+        };
       }
       console.warn('[Supabase] Error fetching all orders:', error.message);
+      return {
+        orders: [],
+        error: serverError || `Failed to load orders from Supabase: ${error.message}`
+      };
     }
-  } catch (err) {
+  } catch (err: any) {
     console.warn('[Supabase] Exception fetching all orders:', err);
+    return {
+      orders: [],
+      error: serverError || err?.message || 'Unexpected error while syncing orders.'
+    };
   }
 
-  return [];
+  return {
+    orders: [],
+    error: serverError || 'Could not sync orders from database.'
+  };
+};
+
+export const fetchAllOrdersFromSupabase = async (): Promise<Order[]> => {
+  const result = await fetchAllOrdersWithStatus();
+  return result.orders;
 };
 
 export const updateOrderStatusInSupabase = async (orderId: string, status: string, orderNumber?: string): Promise<boolean> => {
@@ -1138,7 +1177,7 @@ export const fetchCustomerOrdersFromSupabase = async (customerId?: string, email
   }
 
   const client = (await ensureSupabaseClient()) || getSupabaseClient();
-  if (!client) return fetchAllOrdersFromSupabase();
+  if (!client) return [];
 
   try {
     let resolvedId: string | null = isUuid(customerId) ? customerId! : null;
@@ -1162,6 +1201,8 @@ export const fetchCustomerOrdersFromSupabase = async (customerId?: string, email
       query = query.eq('customer_id', resolvedId);
     } else if (cleanEmail) {
       query = query.ilike('customer_email', cleanEmail);
+    } else {
+      return [];
     }
 
     const { data, error } = await query;
@@ -1169,7 +1210,7 @@ export const fetchCustomerOrdersFromSupabase = async (customerId?: string, email
       console.warn('[Supabase] Failed to fetch customer orders:', error.message);
       return [];
     }
-    return (data || []).map(mapSupabaseRowToOrder);
+    return (data || []).filter(isPaidOrConfirmedRow).map(mapSupabaseRowToOrder);
   } catch (err) {
     console.warn('[Supabase] Error querying orders:', err);
     return [];

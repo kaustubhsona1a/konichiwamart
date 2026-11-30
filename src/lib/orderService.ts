@@ -7,7 +7,8 @@ import Razorpay from 'razorpay';
 import fs from 'fs';
 import path from 'path';
 import { PRODUCTS, PROMO_CODES } from '../data/products';
-import { calculateGSTSplit, SELLER_DETAILS } from './invoice';
+import { calculateGSTSplit, getGSTStateCode } from './invoice';
+import { getValidSupabaseServerClient } from './shiprocketServer';
 
 export interface StockConflictItem {
   productId: string;
@@ -160,7 +161,7 @@ export async function createValidatedOrder(payload: CreateOrderPayload, liveCata
 
   const stockConflicts: StockConflictItem[] = [];
   for (const [productId, totalRequested] of aggregatedQtyByProduct.entries()) {
-    const canonicalProduct = catalog.find(p => p.id === productId);
+    const canonicalProduct = catalog.find(p => p.id === productId || p.dbId === productId);
     if (!canonicalProduct) {
       stockConflicts.push({
         productId,
@@ -214,7 +215,7 @@ export async function createValidatedOrder(payload: CreateOrderPayload, liveCata
   }
 
   for (const itemReq of items) {
-    const canonicalProduct = catalog.find(p => p.id === itemReq.productId)!;
+    const canonicalProduct = catalog.find(p => p.id === itemReq.productId || p.dbId === itemReq.productId)!;
 
     // Resolve variant / shade if provided
     let shadeName: string | undefined;
@@ -282,39 +283,39 @@ export async function createValidatedOrder(payload: CreateOrderPayload, liveCata
   const orderNumber = `KM-ORD-26${uniqueSuffix}`;
   const invoiceNumber = `KM-INV-26${uniqueSuffix}`;
 
-  // 6. INITIALIZE RAZORPAY ORDER
+  // 6. INITIALIZE RAZORPAY ORDER (Requires valid Key ID & Secret — never fabricates fake order IDs)
   let razorpayOrderId: string | undefined;
   let isRazorpayConfigured = false;
-  try {
-    const key_id = (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY || '').replace(/['\"\s]/g, '').trim();
-    const key_secret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET_KEY || process.env.RAZORPAY_SECRET || process.env.RAZORPAY_KEY_SECRE || '').replace(/['\"\s]/g, '').trim();
+  const key_id = (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY || '').replace(/['\"\s]/g, '').trim();
+  const key_secret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET_KEY || process.env.RAZORPAY_SECRET || process.env.RAZORPAY_KEY_SECRE || '').replace(/['\"\s]/g, '').trim();
 
-    if (key_id) {
-      isRazorpayConfigured = true;
-      try {
-        const razorpay = getRazorpayClient();
-        const rzpOrder = await razorpay.orders.create({
-          amount: totalInPaise,
-          currency: 'INR',
-          receipt: orderNumber,
-          notes: {
-            orderNumber,
-            invoiceNumber,
-            customerName: customer.fullName || "Guest",
-            customerPhone: customer.phone || "0000000000",
-            state: shippingAddress.state || "N/A"
-          }
-        });
-        razorpayOrderId = rzpOrder.id;
-      } catch (rzpErr: any) {
-        console.warn('Razorpay server order creation warning (fallback to client checkout):', rzpErr?.message || rzpErr);
-        razorpayOrderId = `order_client_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-      }
-    }
-  } catch (err: any) {
-    console.warn('Error initializing Razorpay in orderService:', err);
-    razorpayOrderId = `order_client_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  if (key_id && key_secret) {
     isRazorpayConfigured = true;
+    try {
+      const razorpay = getRazorpayClient();
+      const compactAddress = `${shippingAddress.addressLine1 || ''}, ${shippingAddress.city || ''}, ${shippingAddress.state || ''} - ${shippingAddress.pincode || ''}`.slice(0, 240);
+      const rzpOrder = await razorpay.orders.create({
+        amount: totalInPaise,
+        currency: 'INR',
+        receipt: orderNumber,
+        notes: {
+          orderNumber,
+          invoiceNumber,
+          customerName: (customer.fullName || 'Guest').slice(0, 100),
+          customerEmail: (customer.email || '').trim().toLowerCase().slice(0, 120),
+          customerPhone: (customer.phone || '0000000000').slice(0, 20),
+          state: (shippingAddress.state || 'N/A').slice(0, 60),
+          address: compactAddress
+        }
+      });
+      razorpayOrderId = rzpOrder.id;
+    } catch (rzpErr: any) {
+      const rzpDesc = rzpErr?.error?.description || rzpErr?.message || 'Razorpay gateway rejected order initialization.';
+      console.error('[OrderService] Razorpay order creation failed:', rzpDesc);
+      throw new Error(`Payment gateway initialization failed: ${rzpDesc}`);
+    }
+  } else {
+    throw new Error('Razorpay payment credentials are not configured on the server. Please verify RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.');
   }
 
   // 7. SAVE ORDER TO STORE
@@ -343,6 +344,87 @@ export async function createValidatedOrder(payload: CreateOrderPayload, liveCata
   orderStore.set(orderNumber, newOrder);
   if (razorpayOrderId) {
     orderStore.set(razorpayOrderId, newOrder);
+  }
+
+  // 8. PRE-SAVE 'pending' ORDER & ITEMS TO SUPABASE FOR SERVERLESS / WEBHOOK DURABILITY
+  // Ensures Razorpay webhooks always find the complete order & line items even on a cold server instance
+  // or if a mobile UPI customer closes their browser before returning to the thank-you page.
+  try {
+    const supabase = getValidSupabaseServerClient();
+    if (supabase) {
+      const cleanEmail = (customer.email || '').trim().toLowerCase();
+      let resolvedCustomerId: string | null = null;
+      if (cleanEmail) {
+        const { data: prof } = await supabase
+          .from('customer_profiles')
+          .select('id')
+          .ilike('email', cleanEmail)
+          .maybeSingle();
+        if (prof?.id) resolvedCustomerId = prof.id;
+      }
+
+      const buyerStateCode = getGSTStateCode(shippingAddress.state);
+      const deliveryDateFormatted = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+      const { data: insertedPending, error: pendingErr } = await supabase
+        .from('orders')
+        .insert({
+          order_number: orderNumber,
+          invoice_number: invoiceNumber,
+          customer_id: resolvedCustomerId,
+          customer_name: customer.fullName || 'Valued Customer',
+          customer_email: cleanEmail,
+          customer_phone: customer.phone || '',
+          shipping_address_line1: shippingAddress.addressLine1 || '',
+          shipping_address_line2: shippingAddress.addressLine2 || '',
+          city: shippingAddress.city || '',
+          state: shippingAddress.state || '',
+          state_code: buyerStateCode,
+          pincode: shippingAddress.pincode || '',
+          country: 'India',
+          currency: 'INR',
+          subtotal: calculatedSubtotal,
+          cgst: gstBreakdown.cgst,
+          sgst: gstBreakdown.sgst,
+          igst: gstBreakdown.igst,
+          shipping_fee: shippingFee,
+          discount_amount: discountAmount,
+          discount_code: verifiedCode || null,
+          total_amount: grandTotal,
+          status: 'pending',
+          payment_method: 'RAZORPAY',
+          razorpay_order_id: razorpayOrderId || null,
+          courier_partner: 'Pending Dispatch',
+          estimated_delivery_date: deliveryDateFormatted
+        })
+        .select('id')
+        .maybeSingle();
+
+      if (pendingErr) {
+        console.warn('[OrderService] Pending order pre-save notice (non-fatal):', pendingErr.message);
+      } else if (insertedPending?.id && canonicalItems.length > 0) {
+        const itemRows = canonicalItems.map((it) => ({
+          order_id: insertedPending.id,
+          title: it.title,
+          shade_name: it.shadeName || null,
+          sku: it.sku || it.productId || 'SKU-KM',
+          hsn_code: it.hsn || '3304',
+          unit_price: Number(it.unitPrice || 0),
+          quantity: Number(it.quantity || 1),
+          subtotal: Number(it.subtotal || 0),
+          weight_grams: Number(it.weightGrams || 150 * it.quantity),
+          image_url: it.image || null
+        }));
+        const { error: itemsErr } = await supabase.from('order_items').insert(itemRows);
+        if (itemsErr) {
+          console.warn('[OrderService] Pending order_items pre-save notice:', itemsErr.message);
+        } else {
+          console.log(`[OrderService] Pre-saved pending order ${orderNumber} (${razorpayOrderId || 'no-rzp-id'}) to Supabase.`);
+        }
+      }
+    }
+  } catch (preSaveErr: any) {
+    console.warn('[OrderService] Pending order pre-save exception (non-fatal):', preSaveErr?.message || preSaveErr);
   }
 
   return {

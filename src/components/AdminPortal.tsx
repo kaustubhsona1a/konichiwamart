@@ -130,6 +130,7 @@ interface AdminPortalProps {
   reviews?: Review[];
   onUpdateReviews?: (reviews: Review[]) => void;
   initialTab?: 'dashboard' | 'inventory' | 'orders' | 'settings' | 'reels' | 'reviews';
+  ordersSyncError?: string | null;
   onRefreshOrders?: () => Promise<any> | any;
   initialEditingProduct?: Product | null;
 }
@@ -138,6 +139,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   isOpen,
   onClose,
   orders,
+  ordersSyncError,
   onRefreshOrders,
   onUpdateOrderStatus,
   onDeleteOrder,
@@ -198,10 +200,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   React.useEffect(() => {
-    if (activeTab === 'orders' && orders.length === 0 && onRefreshOrders) {
+    if (isOpen && onRefreshOrders && (activeTab === 'orders' || activeTab === 'dashboard')) {
       handleRefresh();
     }
-  }, [activeTab]);
+  }, [isOpen, activeTab]);
 
   React.useEffect(() => {
     if (typeof initialTab === 'string' && ['dashboard', 'inventory', 'orders', 'settings', 'reels'].includes(initialTab)) {
@@ -2965,6 +2967,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {ordersSyncError && (
+                <div className="p-3.5 rounded-xl border bg-rose-50 text-rose-900 border-rose-200 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-start sm:items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5 sm:mt-0" />
+                    <span>
+                      <strong className="font-bold">Database Sync Warning:</strong> {ordersSyncError}
+                    </span>
+                  </div>
+                  <button
+                    onClick={handleRefresh}
+                    disabled={isRefreshingOrders}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer w-fit flex-shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingOrders ? 'animate-spin' : ''}`} />
+                    <span>{isRefreshingOrders ? 'Retrying...' : 'Retry Sync'}</span>
+                  </button>
+                </div>
+              )}
 
               {shiprocketActionMsg && (
                 <div className={`p-3.5 rounded-xl border text-xs font-medium flex items-center justify-between ${

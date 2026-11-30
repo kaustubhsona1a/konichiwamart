@@ -267,23 +267,57 @@ export async function isRazorpayLiveAndValid(forceRefresh = false): Promise<bool
   }
 }
 
-// Health check endpoint
+// Health check endpoint (returns safe boolean readiness flags, never exposes secrets)
 app.get('/api/health', (_req: Request, res: Response) => {
-  const keyId = (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY || '').trim();
-  res.json({ 
-    status: 'ok', 
+  const keyId = (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY || '').replace(/['\"\s]/g, '').trim();
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET_KEY || process.env.RAZORPAY_SECRET || process.env.RAZORPAY_KEY_SECRE || '').replace(/['\"\s]/g, '').trim();
+  const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || process.env.VITE_RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_WEBHOOK_SECRE || process.env.WEBHOOK_SECRET || '').replace(/['\"\s]/g, '').trim();
+  const razorpayMode = !keyId ? 'unconfigured' : (keyId.startsWith('rzp_live_') ? 'live' : 'test');
+
+  res.json({
+    status: 'ok',
     timestamp: new Date().toISOString(),
-    razorpay_configured: Boolean(keyId)
+    razorpay_configured: Boolean(keyId && keySecret),
+    razorpay_mode: razorpayMode,
+    webhook_secret_configured: Boolean(webhookSecret),
+    supabase_configured: Boolean(getSupabaseServerClient()),
+    shiprocket_configured: Boolean(getEnvShiprocketCredentials()),
+    resend_configured: Boolean((process.env.RESEND_API_KEY || '').trim())
+  });
+});
+
+// Live Razorpay credential authentication check (read-only orders list call, never exposes secrets)
+app.get('/api/razorpay/status', async (_req: Request, res: Response) => {
+  const keyId = (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY || '').replace(/['\"\s]/g, '').trim();
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET_KEY || process.env.RAZORPAY_SECRET || process.env.RAZORPAY_KEY_SECRE || '').replace(/['\"\s]/g, '').trim();
+  const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || process.env.VITE_RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_WEBHOOK_SECRE || process.env.WEBHOOK_SECRET || '').replace(/['\"\s]/g, '').trim();
+  const mode = !keyId ? 'unconfigured' : (keyId.startsWith('rzp_live_') ? 'live' : 'test');
+
+  if (!keyId || !keySecret) {
+    return res.status(200).json({
+      configured: false,
+      mode,
+      authenticated: false,
+      webhookSecretConfigured: Boolean(webhookSecret)
+    });
+  }
+
+  const authenticated = await isRazorpayLiveAndValid(true);
+  return res.status(200).json({
+    configured: true,
+    mode,
+    authenticated,
+    webhookSecretConfigured: Boolean(webhookSecret)
   });
 });
 
 // Endpoint to retrieve public Razorpay Key ID (never exposes Key Secret!)
 app.get('/api/razorpay-key', (_req: Request, res: Response) => {
-  let keyId = (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY || '').trim();
-  let keySecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET_KEY || process.env.RAZORPAY_SECRET || process.env.RAZORPAY_KEY_SECRE || '').trim();
+  const keyId = (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY || '').replace(/['\"\s]/g, '').trim();
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET_KEY || process.env.RAZORPAY_SECRET || process.env.RAZORPAY_KEY_SECRE || '').replace(/['\"\s]/g, '').trim();
 
-  res.json({ 
-    key_id: keyId, 
+  res.json({
+    key_id: keyId,
     isConfigured: Boolean(keyId && keySecret),
     isSandboxFallback: false
   });
@@ -322,7 +356,13 @@ app.post('/api/checkout/create-order', async (req: Request, res: Response) => {
  * POST /api/webhooks/razorpay (HMAC-SHA256 event processing)
  */
 app.get('/api/webhooks/razorpay', (_req: Request, res: Response) => {
-  const isSecretSet = Boolean((process.env.RAZORPAY_WEBHOOK_SECRET || process.env.VITE_RAZORPAY_WEBHOOK_SECRET || '').trim());
+  const isSecretSet = Boolean((
+    process.env.RAZORPAY_WEBHOOK_SECRET ||
+    process.env.VITE_RAZORPAY_WEBHOOK_SECRET ||
+    process.env.RAZORPAY_WEBHOOK_SECRE ||
+    process.env.WEBHOOK_SECRET ||
+    ''
+  ).replace(/['"\s]/g, '').trim());
   return res.status(200).json({
     status: 'active',
     endpoint: '/api/webhooks/razorpay',
@@ -338,9 +378,11 @@ app.post('/api/webhooks/razorpay', async (req: Request, res: Response) => {
 
     const result = await processRazorpayWebhook(rawBody, signatureHeader);
     if (result.statusCode === 200 && !result.isDuplicate && result.orderNumber) {
-      const paidOrder = orderStore.get(result.orderNumber);
-      if (paidOrder?.items?.length) {
-        await decrementInventoryForOrder(result.orderNumber, paidOrder.items).catch(err =>
+      const itemsToDecrement = (result.items && result.items.length > 0)
+        ? result.items
+        : orderStore.get(result.orderNumber)?.items;
+      if (itemsToDecrement?.length) {
+        await decrementInventoryForOrder(result.orderNumber, itemsToDecrement).catch(err =>
           console.warn('[Webhook] Inventory decrement notice:', err?.message || err)
         );
       }
@@ -1867,6 +1909,73 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Invalid order payload' });
     }
 
+    // 0. SERVER-SIDE PAYMENT AUTHENTICITY VERIFICATION (Blocks unpaid/forged /api/save-order calls)
+    const rzpKeyId = (process.env.RAZORPAY_KEY_ID || process.env.VITE_RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY || '').replace(/['\"\s]/g, '').trim();
+    const rzpKeySecret = (process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET_KEY || process.env.RAZORPAY_SECRET || process.env.RAZORPAY_KEY_SECRE || '').replace(/['\"\s]/g, '').trim();
+    const isLiveRazorpayStore = rzpKeyId.startsWith('rzp_live_');
+    const paymentMethodUpper = String(order.paymentMethod || 'RAZORPAY').toUpperCase();
+    const isCodOrder = paymentMethodUpper === 'COD' || paymentMethodUpper.includes('CASH ON DELIVERY');
+    const isSimulatedPayment = String(order.paymentId || '').startsWith('pay_test_');
+
+    if (isSimulatedPayment && isLiveRazorpayStore) {
+      return res.status(403).json({
+        success: false,
+        error: 'Simulated test payments are disabled when live Razorpay credentials are active.'
+      });
+    }
+
+    if (!isCodOrder && !isSimulatedPayment && rzpKeySecret) {
+      const paymentId = String(order.paymentId || '').trim();
+      const razorpayOrderId = String(order.razorpayOrderId || '').trim();
+      const signature = String(order.signature || '').trim();
+
+      if (!paymentId) {
+        return res.status(400).json({
+          success: false,
+          error: 'Missing Razorpay payment ID. Order cannot be confirmed without verified payment.'
+        });
+      }
+
+      if (razorpayOrderId && signature) {
+        const expectedSig = crypto
+          .createHmac('sha256', rzpKeySecret)
+          .update(`${razorpayOrderId}|${paymentId}`)
+          .digest('hex');
+        const expBuf = Buffer.from(expectedSig, 'utf8');
+        const actBuf = Buffer.from(signature, 'utf8');
+        const sigValid = expBuf.length === actBuf.length && crypto.timingSafeEqual(expBuf, actBuf);
+        if (!sigValid) {
+          console.error(`[SaveOrder Security] Invalid Razorpay HMAC signature for order ${order.orderNumber}`);
+          return res.status(400).json({
+            success: false,
+            error: 'Invalid payment signature. Order confirmation rejected.'
+          });
+        }
+      } else if (rzpKeyId) {
+        // Fallback: directly verify payment status with Razorpay API when signature/orderId was omitted
+        try {
+          const rzpClient = getRazorpayInstance();
+          const paymentRecord: any = await rzpClient.payments.fetch(paymentId);
+          const pStatus = String(paymentRecord?.status || '').toLowerCase();
+          if (pStatus !== 'captured' && pStatus !== 'authorized') {
+            return res.status(400).json({
+              success: false,
+              error: `Payment ${paymentId} is not captured (status: ${pStatus || 'unknown'}).`
+            });
+          }
+          if (!order.razorpayOrderId && paymentRecord?.order_id) {
+            order.razorpayOrderId = paymentRecord.order_id;
+          }
+        } catch (verifyErr: any) {
+          console.error(`[SaveOrder Security] Razorpay payment verification failed for ${paymentId}:`, verifyErr?.message || verifyErr);
+          return res.status(400).json({
+            success: false,
+            error: 'Could not verify payment with Razorpay. Please contact support if money was debited.'
+          });
+        }
+      }
+    }
+
     const cleanEmail = (order.customerEmail || '').trim().toLowerCase();
     const isInterstate = (order.shippingAddress?.state || '').trim().toLowerCase() !== 'maharashtra';
     const buyerStateCode = getGSTStateCode(order.shippingAddress?.state);
@@ -1990,26 +2099,20 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
       }
     }
 
-    // 3. Prepare Shiprocket logistics details
-    let awbNumber = order.awbNumber || null;
-    let courierPartner = order.courierPartner || 'Pending Dispatch';
-    let shiprocketOrderId = order.shiprocketOrderId || null;
-    let shiprocketShipmentId = order.shiprocketShipmentId || null;
+    // 3. DATABASE-FIRST ORDER PERSISTENCE (Idempotent + Atomic 'pending' -> 'paid' Claim)
+    // Order is ALWAYS committed to Supabase BEFORE Shiprocket or emails run,
+    // so a slow courier API or serverless timeout can NEVER lose a paid order!
+    const ALREADY_PAID_STATUSES = new Set([
+      'paid',
+      'confirmed',
+      'processing',
+      'dispatched',
+      'shipped',
+      'in_transit',
+      'out_for_delivery',
+      'delivered'
+    ]);
 
-    try {
-      const srResult = await createShiprocketOrder(order);
-      if (srResult && srResult.order_id) {
-        shiprocketOrderId = String(srResult.order_id);
-        if (srResult.shipment_id) shiprocketShipmentId = String(srResult.shipment_id);
-        if (srResult.awb_code) awbNumber = srResult.awb_code;
-        if (srResult.courier_name) courierPartner = srResult.courier_name;
-        console.log(`[Shiprocket] Successfully pushed order ${order.orderNumber} to Shiprocket. Order ID: ${shiprocketOrderId}`);
-      }
-    } catch (e) {
-      console.error('[Shiprocket API Error]:', e);
-    }
-
-    // Ensure valid ISO YYYY-MM-DD date for Postgres DATE column
     let deliveryDateFormatted: string | null = null;
     if (order.estimatedDeliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(order.estimatedDeliveryDate)) {
       deliveryDateFormatted = order.estimatedDeliveryDate;
@@ -2018,11 +2121,58 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
       deliveryDateFormatted = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
     }
 
+    let awbNumber = order.awbNumber || null;
+    let courierPartner = order.courierPartner || 'Pending Dispatch';
+    let shiprocketOrderId = order.shiprocketOrderId || null;
+    let shiprocketShipmentId = order.shiprocketShipmentId || null;
+
+    // Look up any pre-saved 'pending' row (from /api/checkout/create-order) or already-paid row (from webhook)
+    const sanitizeFilterVal = (val: any) => String(val || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const lookupFilters: string[] = [];
+    const safeOrderNumber = sanitizeFilterVal(order.orderNumber);
+    if (safeOrderNumber) lookupFilters.push(`order_number.eq.${safeOrderNumber}`);
+    const safeRzpOrderId = sanitizeFilterVal(order.razorpayOrderId);
+    if (safeRzpOrderId) lookupFilters.push(`razorpay_order_id.eq.${safeRzpOrderId}`);
+    if (order.paymentId && !String(order.paymentId).startsWith('pay_test_')) {
+      const safePaymentId = sanitizeFilterVal(order.paymentId);
+      if (safePaymentId) lookupFilters.push(`razorpay_payment_id.eq.${safePaymentId}`);
+    }
+
+    const { data: existingDbOrder } = lookupFilters.length > 0
+      ? await supabase
+          .from('orders')
+          .select('*, order_items(*)')
+          .or(lookupFilters.join(','))
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
+
+    if (existingDbOrder && ALREADY_PAID_STATUSES.has(String(existingDbOrder.status || '').toLowerCase())) {
+      console.log(`[SaveOrder Idempotency] Order ${existingDbOrder.order_number} already saved as '${existingDbOrder.status}'. Skipping duplicate fulfillment.`);
+      return res.status(200).json({
+        success: true,
+        order: existingDbOrder,
+        alreadyProcessed: true,
+        addressSaved: true
+      });
+    }
+
+    // Preserve server-calculated financial totals when promoting an existing pre-saved pending order
+    const canonicalSubtotal = existingDbOrder?.subtotal != null ? Number(existingDbOrder.subtotal) : Number(order.subtotal || 0);
+    const canonicalCgst = existingDbOrder?.cgst != null ? Number(existingDbOrder.cgst) : (isInterstate ? 0 : Number(order.cgst || 0));
+    const canonicalSgst = existingDbOrder?.sgst != null ? Number(existingDbOrder.sgst) : (isInterstate ? 0 : Number(order.sgst || 0));
+    const canonicalIgst = existingDbOrder?.igst != null ? Number(existingDbOrder.igst) : (isInterstate ? totalGst : 0);
+    const canonicalShippingFee = existingDbOrder?.shipping_fee != null ? Number(existingDbOrder.shipping_fee) : Number(order.shippingFee || 0);
+    const canonicalDiscountAmount = existingDbOrder?.discount_amount != null ? Number(existingDbOrder.discount_amount) : Number(order.discountAmount || 0);
+    const canonicalDiscountCode = existingDbOrder?.discount_code ?? order.discountCode ?? null;
+    const canonicalTotalAmount = existingDbOrder?.total_amount != null ? Number(existingDbOrder.total_amount) : Number(order.totalAmount || 0);
+
     const orderRow = {
       order_number: order.orderNumber,
       invoice_number: order.invoiceNumber,
       customer_id: resolvedCustomerId,
-      customer_name: order.shippingAddress?.fullName || 'Valued Customer',
+      customer_name: order.shippingAddress?.fullName || order.customerName || 'Valued Customer',
       customer_email: cleanEmail,
       customer_phone: order.customerPhone || order.shippingAddress?.phone || '',
       shipping_address_line1: order.shippingAddress?.addressLine1 || '',
@@ -2033,46 +2183,94 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
       pincode: order.shippingAddress?.pincode || '',
       country: 'India',
       currency: 'INR',
-      subtotal: Number(order.subtotal || 0),
-      cgst: isInterstate ? 0 : Number(order.cgst || 0),
-      sgst: isInterstate ? 0 : Number(order.sgst || 0),
-      igst: isInterstate ? totalGst : 0,
-      shipping_fee: Number(order.shippingFee || 0),
-      discount_amount: Number(order.discountAmount || 0),
-      discount_code: order.discountCode || null,
-      total_amount: Number(order.totalAmount || 0),
+      subtotal: canonicalSubtotal,
+      cgst: canonicalCgst,
+      sgst: canonicalSgst,
+      igst: canonicalIgst,
+      shipping_fee: canonicalShippingFee,
+      discount_amount: canonicalDiscountAmount,
+      discount_code: canonicalDiscountCode,
+      total_amount: canonicalTotalAmount,
       status: 'paid',
       payment_method: order.paymentMethod || 'RAZORPAY',
-      razorpay_order_id: order.razorpayOrderId || null,
+      razorpay_order_id: order.razorpayOrderId || existingDbOrder?.razorpay_order_id || null,
       razorpay_payment_id: order.paymentId || null,
       razorpay_signature: order.signature || null,
       shiprocket_order_id: shiprocketOrderId,
       shiprocket_shipment_id: shiprocketShipmentId,
       awb_number: awbNumber,
       courier_partner: courierPartner,
-      tracking_url: `https://shiprocket.co/tracking/${awbNumber}`,
+      tracking_url: awbNumber ? `https://shiprocket.co/tracking/${awbNumber}` : null,
       estimated_delivery_date: deliveryDateFormatted
     };
 
-    // Insert order into Supabase
-    const { data: insertedOrder, error: orderErr } = await supabase
-      .from('orders')
-      .insert(orderRow)
-      .select()
-      .maybeSingle();
+    let insertedOrder: any = null;
 
-    if (orderErr) {
-      console.error('[Server Supabase Order Insert Error]:', orderErr.message);
-      return res.status(400).json({ success: false, error: orderErr.message });
+    if (existingDbOrder && String(existingDbOrder.status || '').toLowerCase() === 'pending') {
+      // Atomically claim the 'pending' -> 'paid' transition so webhook and browser never double-process
+      const { data: promotedOrder, error: promoteErr } = await supabase
+        .from('orders')
+        .update({
+          ...orderRow,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', existingDbOrder.id)
+        .eq('status', 'pending')
+        .select('*, order_items(*)')
+        .maybeSingle();
+
+      if (promoteErr) {
+        console.error('[Server Supabase Order Promote Error]:', promoteErr.message);
+        return res.status(500).json({ success: false, error: promoteErr.message });
+      }
+
+      if (!promotedOrder) {
+        console.log(`[SaveOrder Atomic Guard] Order ${order.orderNumber} was already promoted concurrently by webhook.`);
+        return res.status(200).json({
+          success: true,
+          order: existingDbOrder,
+          alreadyProcessed: true,
+          addressSaved: true
+        });
+      }
+      insertedOrder = promotedOrder;
+    } else {
+      // No pre-saved row exists -> insert directly as 'paid'
+      const { data: newlyInserted, error: orderErr } = await supabase
+        .from('orders')
+        .insert(orderRow)
+        .select('*, order_items(*)')
+        .maybeSingle();
+
+      if (orderErr) {
+        // Check if concurrent webhook inserted it milliseconds earlier
+        const { data: raced } = await supabase
+          .from('orders')
+          .select('*')
+          .eq('order_number', order.orderNumber)
+          .maybeSingle();
+        if (raced && ALREADY_PAID_STATUSES.has(String(raced.status || '').toLowerCase())) {
+          return res.status(200).json({
+            success: true,
+            order: raced,
+            alreadyProcessed: true,
+            addressSaved: true
+          });
+        }
+        console.error('[Server Supabase Order Insert Error]:', orderErr.message);
+        return res.status(400).json({ success: false, error: orderErr.message });
+      }
+      insertedOrder = newlyInserted;
     }
 
-    // Insert itemized SKUs into order_items
-    if (insertedOrder && order.items && order.items.length > 0) {
+    // Insert itemized SKUs into order_items ONLY if not already saved during pending pre-save
+    const existingItemsCount = Array.isArray(insertedOrder?.order_items) ? insertedOrder.order_items.length : 0;
+    if (insertedOrder && existingItemsCount === 0 && order.items && order.items.length > 0) {
       const itemsRows = order.items.map((item: any) => ({
         order_id: insertedOrder.id,
         title: item.product?.title || item.title,
         shade_name: item.selectedShade?.name || item.shadeName || item.shade || null,
-        sku: item.selectedShade?.sku || item.sku || item.product?.id || 'SKU-KM',
+        sku: item.selectedShade?.sku || item.sku || item.product?.id || item.productId || 'SKU-KM',
         hsn_code: '3304',
         unit_price: Number(item.product?.price || item.unitPrice || item.price || 0),
         quantity: Number(item.quantity || 1),
@@ -2087,21 +2285,57 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
       }
     }
 
-    console.log(`[Supabase SUCCESS] Order ${order.orderNumber} saved into Supabase tables!`);
+    // Also mirror paid status into in-memory orderStore so any immediate webhook check sees it too
+    const memOrder = orderStore.get(order.orderNumber) || (order.razorpayOrderId ? orderStore.get(order.razorpayOrderId) : undefined);
+    if (memOrder) {
+      memOrder.status = 'paid';
+      memOrder.razorpayPaymentId = order.paymentId || memOrder.razorpayPaymentId;
+      memOrder.updatedAt = new Date().toISOString();
+    }
 
-    // Idempotently decrement live product stock so sold-out items immediately reflect 0 stock
+    console.log(`[Supabase SUCCESS] Order ${order.orderNumber} committed as PAID in Supabase!`);
+
+    // 4. POST-PERSISTENCE FULFILLMENT: Inventory decrement, Shiprocket dispatch, and awaited Emails
     if (Array.isArray(order.items) && order.items.length > 0) {
       await decrementInventoryForOrder(order.orderNumber, order.items).catch(err =>
         console.warn('[Server] Inventory decrement notice:', err?.message || err)
       );
     }
 
-    // 4. Dispatch Automated Emails (Customer Tax Invoice & Instant Owner Alert)
+    // Push to Shiprocket AFTER order is safely persisted in Supabase, then patch logistics columns
+    try {
+      const srResult = await createShiprocketOrder(order);
+      if (srResult && srResult.order_id) {
+        shiprocketOrderId = String(srResult.order_id);
+        if (srResult.shipment_id) shiprocketShipmentId = String(srResult.shipment_id);
+        if (srResult.awb_code) awbNumber = srResult.awb_code;
+        if (srResult.courier_name) courierPartner = srResult.courier_name;
+
+        if (insertedOrder?.id) {
+          const srPatch: any = {
+            shiprocket_order_id: shiprocketOrderId,
+            shiprocket_shipment_id: shiprocketShipmentId,
+            courier_partner: courierPartner
+          };
+          if (awbNumber) {
+            srPatch.awb_number = awbNumber;
+            srPatch.tracking_url = `https://shiprocket.co/tracking/${awbNumber}`;
+          }
+          await supabase.from('orders').update(srPatch).eq('id', insertedOrder.id);
+          insertedOrder = { ...insertedOrder, ...srPatch };
+        }
+        console.log(`[Shiprocket] Successfully pushed order ${order.orderNumber} to Shiprocket. Order ID: ${shiprocketOrderId}`);
+      }
+    } catch (e) {
+      console.error('[Shiprocket API Error] Non-blocking (order already safely saved in DB):', e);
+    }
+
+    // 5. Dispatch Automated Emails (awaited with allSettled so serverless runtimes never drop them mid-flight)
     const invoicePayload: InvoiceData = {
       invoiceNumber: order.invoiceNumber,
       orderNumber: order.orderNumber,
       date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
-      customerName: order.shippingAddress?.fullName || 'Valued Customer',
+      customerName: order.shippingAddress?.fullName || order.customerName || 'Valued Customer',
       customerEmail: cleanEmail,
       customerPhone: order.customerPhone || order.shippingAddress?.phone || '',
       addressLine1: order.shippingAddress?.addressLine1 || '',
@@ -2111,7 +2345,7 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
       pincode: order.shippingAddress?.pincode || '',
       items: (order.items || []).map((it: any) => ({
         name: it.product?.title || it.title || 'Japanese Skincare Product',
-        sku: it.selectedShade?.sku || it.sku || it.product?.id || 'SKU-KM',
+        sku: it.selectedShade?.sku || it.sku || it.product?.id || it.productId || 'SKU-KM',
         hsn: '3304',
         quantity: Number(it.quantity || 1),
         unitPrice: Number(it.product?.price || it.unitPrice || it.price || 0),
@@ -2131,11 +2365,12 @@ app.post('/api/save-order', async (req: Request, res: Response) => {
       courierPartner: courierPartner
     };
 
-    // Non-blocking automated email dispatch to customer AND owner
-    Promise.all([
-      sendOrderInvoiceEmail(invoicePayload).catch(e => console.warn('[Email Error] Customer invoice failure:', e)),
+    await Promise.allSettled([
+      cleanEmail
+        ? sendOrderInvoiceEmail(invoicePayload).catch(e => console.warn('[Email Error] Customer invoice failure:', e))
+        : Promise.resolve(),
       sendNewOrderOwnerNotification(invoicePayload).catch(e => console.warn('[Email Error] Owner alert failure:', e))
-    ]).catch(() => {});
+    ]);
 
     return res.status(200).json({ success: true, order: insertedOrder, addressSaved: true });
   } catch (err: any) {
@@ -2556,14 +2791,21 @@ app.get('/api/customer/orders', async (req: Request, res: Response) => {
       return res.status(200).json({ success: true, orders: [] });
     }
 
-    const { data: rows, error } = await query.order('created_at', { ascending: false });
+    const { data: rows, error } = await query
+      .neq('status', 'pending')
+      .order('created_at', { ascending: false });
 
     if (error) {
       console.warn('[Supabase Orders Query Warning]:', error.message);
-      return res.status(200).json({ success: true, orders: [] });
+      return res.status(500).json({ success: false, error: error.message || 'Failed to fetch customer orders.' });
     }
 
-    const orders = (rows || []).map((row: any) => {
+    const paidRows = (rows || []).filter((row: any) => {
+      const s = String(row.status || '').trim().toUpperCase();
+      return s !== 'PENDING' && s !== 'UNPAID' && s !== 'ABANDONED';
+    });
+
+    const orders = paidRows.map((row: any) => {
       const items = (row.order_items || []).map((item: any) => ({
         productId: item.sku || 'KM-ITEM',
         title: item.title,
@@ -2646,20 +2888,33 @@ app.get('/api/admin/orders', verifyOperatorAccess, async (_req: Request, res: Re
   try {
     const supabase = getSupabaseServerClient();
     if (!supabase) {
-      return res.status(200).json({ success: true, orders: [] });
+      return res.status(503).json({
+        success: false,
+        error: 'Database service is not configured on the server.'
+      });
     }
 
     const { data: rows, error } = await supabase
       .from('orders')
       .select('*, order_items(*)')
+      .neq('status', 'pending')
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.warn('[Supabase Admin Orders Error]:', error.message);
-      return res.status(200).json({ success: true, orders: [] });
+      console.error('[Supabase Admin Orders Error]:', error.message);
+      return res.status(500).json({
+        success: false,
+        error: error.message || 'Failed to load orders from database.'
+      });
     }
 
-    const orders = (rows || []).map((row: any) => {
+    // Show strictly paid, confirmed, dispatched, in-transit, delivered, or cancelled orders (exclude unpaid pending attempts)
+    const paidRows = (rows || []).filter((row: any) => {
+      const s = String(row.status || '').trim().toUpperCase();
+      return s !== 'PENDING' && s !== 'UNPAID' && s !== 'ABANDONED';
+    });
+
+    const orders = paidRows.map((row: any) => {
       const items = (row.order_items || []).map((item: any) => ({
         productId: item.sku || 'KM-ITEM',
         title: item.title,
@@ -2755,7 +3010,10 @@ app.post('/api/admin/update-order-status', verifyOperatorAccess, async (req: Req
       return res.status(500).json({ success: false, error: 'Database client not connected.' });
     }
 
-    const cleanId = String(orderId).trim();
+    const cleanId = String(orderId).trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!cleanId) {
+      return res.status(400).json({ success: false, error: 'Invalid order identifier.' });
+    }
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
     const filterExpr = isUuid ? `id.eq.${cleanId},order_number.eq.${cleanId}` : `order_number.eq.${cleanId}`;
 
@@ -2795,7 +3053,10 @@ app.delete('/api/admin/orders/:orderId', verifyOperatorAccess, async (req: Reque
 
     const supabase = getSupabaseServerClient();
     if (supabase) {
-      const cleanId = String(orderId).trim();
+      const cleanId = String(orderId).trim().replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!cleanId) {
+        return res.status(400).json({ success: false, error: 'Invalid order identifier.' });
+      }
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
       const filterExpr = isUuid ? `id.eq.${cleanId},order_number.eq.${cleanId}` : `order_number.eq.${cleanId}`;
       try {
@@ -2840,7 +3101,10 @@ app.patch('/api/admin/orders/:orderId', verifyOperatorAccess, async (req: Reques
       }
 
       if (Object.keys(dbPatch).length > 0) {
-        const cleanId = String(orderId).trim();
+        const cleanId = String(orderId).trim().replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!cleanId) {
+          return res.status(400).json({ success: false, error: 'Invalid order identifier.' });
+        }
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId);
         const filterExpr = isUuid ? `id.eq.${cleanId},order_number.eq.${cleanId}` : `order_number.eq.${cleanId}`;
         await supabase.from('orders').update(dbPatch).or(filterExpr);
@@ -4725,19 +4989,19 @@ async function getSupabaseInventoryServer(supabase: SupabaseClient): Promise<Rec
 
 async function updateSupabaseInventoryServer(supabase: SupabaseClient, productId: string, stock: number): Promise<void> {
   try {
+    const clampedStock = Math.max(0, Math.floor(Number(stock) || 0));
     const counts = await getSupabaseInventoryServer(supabase);
-    counts[productId] = stock;
-    
-    // Also try to resolve and sync the exact Supabase UUID and slug
+    counts[productId] = clampedStock;
+
+    // Resolve and sync BOTH exact Supabase UUID and slug without passing non-UUIDs to UUID equality filters
     try {
-      const { data: row } = await supabase
-        .from('products')
-        .select('id, slug')
-        .or(`id.eq.${productId},slug.eq.${productId}`)
-        .maybeSingle();
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(productId);
+      const { data: row } = isUuid
+        ? await supabase.from('products').select('id, slug').eq('id', productId).maybeSingle()
+        : await supabase.from('products').select('id, slug').eq('slug', productId).maybeSingle();
       if (row) {
-        if (row.id) counts[row.id] = stock;
-        if (row.slug) counts[row.slug] = stock;
+        if (row.id) counts[row.id] = clampedStock;
+        if (row.slug) counts[row.slug] = clampedStock;
       }
     } catch {}
 
@@ -4754,7 +5018,55 @@ async function updateSupabaseInventoryServer(supabase: SupabaseClient, productId
 const deductedOrderNumbers = new Set<string>();
 
 /**
+ * Resolves an order line item (from client cart, orderStore, or Supabase order_items)
+ * back to its canonical catalog product by id, dbId, SKU, shade SKU, or exact title.
+ */
+function resolveCatalogProductForOrderItem(item: any, liveCatalog: Product[]): Product | undefined {
+  const rawId = String(item?.productId || item?.product?.id || '').trim();
+  const rawSku = String(item?.sku || item?.selectedShade?.sku || '').trim();
+  const rawTitle = String(item?.title || item?.product?.title || '').trim().toLowerCase();
+
+  // 1. Direct ID / DB UUID match
+  if (rawId) {
+    const byId = liveCatalog.find(p => p.id === rawId || p.dbId === rawId);
+    if (byId) return byId;
+
+    const lowerId = rawId.toLowerCase();
+    const byLowerId = liveCatalog.find(p => p.id.toLowerCase() === lowerId);
+    if (byLowerId) return byLowerId;
+  }
+
+  // 2. SKU match (handles "<PRODUCT_ID>-STD", "<PRODUCT_ID>-<VARIANT>", or shade SKU)
+  const skuCandidates = [rawSku, rawId].filter(Boolean);
+  for (const candidate of skuCandidates) {
+    const lowerSku = candidate.toLowerCase();
+    const strippedStd = lowerSku.replace(/-std$/i, '');
+
+    const bySku = liveCatalog.find(p => {
+      const pid = p.id.toLowerCase();
+      if (pid === lowerSku || pid === strippedStd) return true;
+      if (p.sku && p.sku.toLowerCase() === lowerSku) return true;
+      if (lowerSku.startsWith(`${pid}-`)) return true;
+      if (Array.isArray(p.shades) && p.shades.some(s => (s.sku && s.sku.toLowerCase() === lowerSku) || s.id.toLowerCase() === lowerSku)) {
+        return true;
+      }
+      return false;
+    });
+    if (bySku) return bySku;
+  }
+
+  // 3. Exact case-insensitive title match (covers cold-start DB order_items rows)
+  if (rawTitle) {
+    const byTitle = liveCatalog.find(p => (p.title || '').trim().toLowerCase() === rawTitle);
+    if (byTitle) return byTitle;
+  }
+
+  return undefined;
+}
+
+/**
  * Idempotently decrements live stock in Supabase & local custom catalog upon confirmed order payment.
+ * Handles both live browser items and cold-start Supabase order_items rows reliably.
  */
 async function decrementInventoryForOrder(orderNumber: string, items: any[]) {
   const key = (orderNumber || '').trim();
@@ -4763,51 +5075,88 @@ async function decrementInventoryForOrder(orderNumber: string, items: any[]) {
   }
   deductedOrderNumbers.add(key);
 
-  // Aggregate quantities by product ID
-  const qtyByProductId = new Map<string, number>();
+  const liveCatalog = await getActiveServerCatalog();
+
+  // Resolve and aggregate quantities by canonical catalog product
+  const resolvedDeductions = new Map<string, { product: Product; qty: number }>();
   for (const item of items) {
-    const productId = item?.productId || item?.product?.id || item?.id;
     const qty = Math.max(0, Math.floor(Number(item?.quantity || 0)));
-    if (productId && qty > 0) {
-      qtyByProductId.set(productId, (qtyByProductId.get(productId) || 0) + qty);
+    if (qty <= 0) continue;
+
+    const catalogProd = resolveCatalogProductForOrderItem(item, liveCatalog);
+    if (!catalogProd) {
+      console.warn(`[Inventory] Skipping unmatched order item "${item?.title || item?.sku || item?.productId}" on order ${key}.`);
+      continue;
+    }
+
+    const existing = resolvedDeductions.get(catalogProd.id);
+    if (existing) {
+      existing.qty += qty;
+    } else {
+      resolvedDeductions.set(catalogProd.id, { product: catalogProd, qty });
     }
   }
-  if (qtyByProductId.size === 0) return;
 
-  const liveCatalog = await getActiveServerCatalog();
+  if (resolvedDeductions.size === 0) return;
+
   const supabase = getSupabaseServerClient();
+  const invMap = supabase ? await getSupabaseInventoryServer(supabase) : {};
+  let customProducts: Product[] = [];
+  let customDirty = false;
+  try {
+    customProducts = getCustomProducts();
+  } catch {}
 
-  for (const [productId, orderedQty] of qtyByProductId.entries()) {
-    const catalogProd = liveCatalog.find(p => p.id === productId || p.dbId === productId);
-    const currentStock = catalogProd ? Math.max(0, Number(catalogProd.stock ?? 0)) : 0;
+  for (const { product: catalogProd, qty: orderedQty } of resolvedDeductions.values()) {
+    const currentStock = Math.max(0, Number(catalogProd.stock ?? 0));
     const nextStock = Math.max(0, currentStock - orderedQty);
+
+    // Sync BOTH slug/id and DB UUID inside _app_inventory so keys never diverge
+    invMap[catalogProd.id] = nextStock;
+    if (catalogProd.dbId) {
+      invMap[catalogProd.dbId] = nextStock;
+    }
 
     if (supabase) {
       try {
-        await updateSupabaseInventoryServer(supabase, productId, nextStock);
-        const matchCol = catalogProd?.dbId ? 'id' : 'slug';
-        const matchVal = catalogProd?.dbId || productId;
+        const matchCol = catalogProd.dbId ? 'id' : 'slug';
+        const matchVal = catalogProd.dbId || catalogProd.id;
         await supabase
           .from('products')
           .update({ stock_quantity: nextStock })
           .eq(matchCol, matchVal);
       } catch (err: any) {
-        console.warn(`[Inventory] Supabase stock decrement notice for ${productId}:`, err?.message || err);
+        console.warn(`[Inventory] Supabase products.stock_quantity update notice for ${catalogProd.id}:`, err?.message || err);
       }
     }
 
-    // Also update local custom_products.json if present
+    const customIdx = customProducts.findIndex(p => p.id === catalogProd.id || (catalogProd.dbId && p.dbId === catalogProd.dbId));
+    if (customIdx >= 0) {
+      customProducts[customIdx] = { ...customProducts[customIdx], stock: nextStock };
+      customDirty = true;
+    }
+  }
+
+  // Commit all decremented SKUs to _app_inventory in a single atomic upsert
+  if (supabase) {
     try {
-      const customProducts = getCustomProducts();
-      const customIdx = customProducts.findIndex(p => p.id === productId || p.dbId === productId);
-      if (customIdx >= 0) {
-        customProducts[customIdx] = { ...customProducts[customIdx], stock: nextStock };
-        saveCustomProducts(customProducts);
-      }
+      await supabase.from('categories').upsert({
+        slug: '_app_inventory',
+        name: 'Store Inventory Metadata',
+        description: JSON.stringify(invMap)
+      }, { onConflict: 'slug' });
+    } catch (err: any) {
+      console.warn('[Inventory] Supabase _app_inventory batch upsert warning:', err?.message || err);
+    }
+  }
+
+  if (customDirty) {
+    try {
+      saveCustomProducts(customProducts);
     } catch {}
   }
 
-  console.log(`[Inventory] Decremented live stock for confirmed order ${key} (${qtyByProductId.size} SKU(s)).`);
+  console.log(`[Inventory] Decremented live stock for confirmed order ${key} (${resolvedDeductions.size} SKU(s)).`);
 }
 
 function mapSupabaseRowToProduct(row: any, inventoryMap?: Record<string, number>): Product {
@@ -5306,16 +5655,21 @@ app.put('/api/products/:id', verifyOperatorAccess, async (req: Request, res: Res
   const updates = req.body;
   if (!id) return res.status(400).json({ success: false, error: 'Product ID required' });
 
+  const normalizedUpdates = { ...updates };
+  if (normalizedUpdates.stock !== undefined) {
+    normalizedUpdates.stock = Math.max(0, Math.floor(Number(normalizedUpdates.stock) || 0));
+  }
+
   // Update in custom products
   const custom = getCustomProducts();
-  const existingIdx = custom.findIndex(p => p.id === id);
+  const existingIdx = custom.findIndex(p => p.id === id || p.dbId === id);
   if (existingIdx >= 0) {
-    custom[existingIdx] = { ...custom[existingIdx], ...updates };
+    custom[existingIdx] = { ...custom[existingIdx], ...normalizedUpdates };
     saveCustomProducts(custom);
   } else {
     const base = PRODUCTS.find(p => p.id === id);
     if (base) {
-      custom.push({ ...base, ...updates });
+      custom.push({ ...base, ...normalizedUpdates });
       saveCustomProducts(custom);
     }
   }
@@ -5325,54 +5679,49 @@ app.put('/api/products/:id', verifyOperatorAccess, async (req: Request, res: Res
   if (supabase) {
     try {
       const patch: any = {};
-      if (updates.price !== undefined) patch.base_price = updates.price;
-      if (updates.originalPrice !== undefined) patch.compare_at_price = updates.originalPrice;
-      if (updates.title !== undefined) patch.title = updates.title;
-      if (updates.subtitle !== undefined) patch.subtitle = updates.subtitle;
-      if (updates.category !== undefined) {
-        patch.category_name = updates.category;
+      if (normalizedUpdates.price !== undefined) patch.base_price = normalizedUpdates.price;
+      if (normalizedUpdates.originalPrice !== undefined) patch.compare_at_price = normalizedUpdates.originalPrice;
+      if (normalizedUpdates.title !== undefined) patch.title = normalizedUpdates.title;
+      if (normalizedUpdates.subtitle !== undefined) patch.subtitle = normalizedUpdates.subtitle;
+      if (normalizedUpdates.category !== undefined) {
+        patch.category_name = normalizedUpdates.category;
         try {
-          const { data: catData } = await supabase.from('categories').select('id').ilike('name', updates.category.trim()).maybeSingle();
+          const { data: catData } = await supabase.from('categories').select('id').ilike('name', normalizedUpdates.category.trim()).maybeSingle();
           if (catData?.id) {
             patch.category_id = catData.id;
           }
         } catch {}
       }
-      if (updates.image !== undefined) patch.primary_image_url = updates.image;
-      if (updates.secondaryImage !== undefined) patch.secondary_image_url = updates.secondaryImage;
-      if (updates.images !== undefined) patch.images = updates.images;
-      if (updates.volume !== undefined) patch.volume_or_weight = updates.volume;
-      if (updates.description !== undefined) patch.description = updates.description;
-      if (updates.benefits !== undefined) patch.benefits = updates.benefits;
-      if (updates.usageHowTo !== undefined) patch.usage_how_to = updates.usageHowTo;
-      if (updates.keyActives !== undefined) patch.key_actives = updates.keyActives;
-      if (updates.fullIngredients !== undefined) patch.full_ingredients = updates.fullIngredients;
-      if (updates.accentColor !== undefined) patch.accent_color = updates.accentColor;
-      if (updates.skinTypes !== undefined) patch.skin_types = updates.skinTypes;
-      if (updates.skinConcerns !== undefined) patch.skin_concerns = updates.skinConcerns;
-      if (updates.routine !== undefined) patch.routine = updates.routine;
-      if (updates.isBestSeller !== undefined) patch.is_bestseller = updates.isBestSeller;
-      if (updates.isNew !== undefined) patch.is_new = updates.isNew;
-      if (updates.isComingSoon !== undefined) patch.is_coming_soon = updates.isComingSoon;
-      if (updates.badges !== undefined) patch.badges = updates.badges;
-      if (updates.displayOrder !== undefined) patch.display_order = Number(updates.displayOrder);
-      if (updates.shades !== undefined) patch.shades = updates.shades;
-      if (updates.rating !== undefined) patch.rating = Number(updates.rating);
-      if (updates.reviewsCount !== undefined) patch.reviews_count = Number(updates.reviewsCount);
-      if (updates.stock !== undefined) patch.stock_quantity = Number(updates.stock);
-      
+      if (normalizedUpdates.image !== undefined) patch.primary_image_url = normalizedUpdates.image;
+      if (normalizedUpdates.secondaryImage !== undefined) patch.secondary_image_url = normalizedUpdates.secondaryImage;
+      if (normalizedUpdates.images !== undefined) patch.images = normalizedUpdates.images;
+      if (normalizedUpdates.volume !== undefined) patch.volume_or_weight = normalizedUpdates.volume;
+      if (normalizedUpdates.description !== undefined) patch.description = normalizedUpdates.description;
+      if (normalizedUpdates.benefits !== undefined) patch.benefits = normalizedUpdates.benefits;
+      if (normalizedUpdates.usageHowTo !== undefined) patch.usage_how_to = normalizedUpdates.usageHowTo;
+      if (normalizedUpdates.keyActives !== undefined) patch.key_actives = normalizedUpdates.keyActives;
+      if (normalizedUpdates.fullIngredients !== undefined) patch.full_ingredients = normalizedUpdates.fullIngredients;
+      if (normalizedUpdates.accentColor !== undefined) patch.accent_color = normalizedUpdates.accentColor;
+      if (normalizedUpdates.skinTypes !== undefined) patch.skin_types = normalizedUpdates.skinTypes;
+      if (normalizedUpdates.skinConcerns !== undefined) patch.skin_concerns = normalizedUpdates.skinConcerns;
+      if (normalizedUpdates.routine !== undefined) patch.routine = normalizedUpdates.routine;
+      if (normalizedUpdates.isBestSeller !== undefined) patch.is_bestseller = normalizedUpdates.isBestSeller;
+      if (normalizedUpdates.isNew !== undefined) patch.is_new = normalizedUpdates.isNew;
+      if (normalizedUpdates.isComingSoon !== undefined) patch.is_coming_soon = normalizedUpdates.isComingSoon;
+      if (normalizedUpdates.badges !== undefined) patch.badges = normalizedUpdates.badges;
+      if (normalizedUpdates.displayOrder !== undefined) patch.display_order = Number(normalizedUpdates.displayOrder);
+      if (normalizedUpdates.shades !== undefined) patch.shades = normalizedUpdates.shades;
+      if (normalizedUpdates.rating !== undefined) patch.rating = Number(normalizedUpdates.rating);
+      if (normalizedUpdates.reviewsCount !== undefined) patch.reviews_count = Number(normalizedUpdates.reviewsCount);
+      if (normalizedUpdates.stock !== undefined) patch.stock_quantity = normalizedUpdates.stock;
+
       if (Object.keys(patch).length > 0) {
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
         const updateSupabase = async (pPayload: any) => {
           if (isUuid) {
             return await supabase.from('products').update(pPayload).eq('id', id);
-          } else {
-            const res = await supabase.from('products').update(pPayload).eq('slug', id);
-            if (res.error) {
-              return await supabase.from('products').update(pPayload).eq('id', id);
-            }
-            return res;
           }
+          return await supabase.from('products').update(pPayload).eq('slug', id);
         };
 
         const res = await updateSupabase(patch);
@@ -5387,9 +5736,9 @@ app.put('/api/products/:id', verifyOperatorAccess, async (req: Request, res: Res
         }
       }
 
-      // Sync stock to Supabase inventory metadata
-      if (updates.stock !== undefined) {
-        await updateSupabaseInventoryServer(supabase, id, updates.stock);
+      // Sync clamped stock to Supabase inventory metadata (both slug & UUID)
+      if (normalizedUpdates.stock !== undefined) {
+        await updateSupabaseInventoryServer(supabase, id, normalizedUpdates.stock);
       }
     } catch (err: any) {
       console.warn('[Server] Supabase update warning:', err?.message || err);

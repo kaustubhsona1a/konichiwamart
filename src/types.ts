@@ -105,6 +105,7 @@ export interface Order {
   discountCode?: string;
   totalAmount: number;
   paymentMethod: 'UPI' | 'CARD' | 'NETBANKING' | 'COD' | 'RAZORPAY_ONLINE';
+  razorpayOrderId?: string;
   paymentId: string;
   signature: string;
   status: 'CONFIRMED' | 'DISPATCHED' | 'IN_TRANSIT' | 'OUT_FOR_DELIVERY' | 'DELIVERED' | 'CANCELLED';

@@ -229,9 +229,14 @@ export const launchRazorpayCheckout = async (options: CheckoutOptions): Promise<
           orderIdToUse = createdOrder.order_id;
         }
       } catch (err: any) {
-        console.warn('Backend order creation warning (proceeding with client checkout):', err?.message || err);
-        // Do not return early or abort! Allow Razorpay modal to open directly with amount and key
+        options.onError?.(err?.message || 'Unable to initialize secure payment order with Razorpay. Please try again.');
+        return;
       }
+    }
+
+    if (!orderIdToUse) {
+      options.onError?.('Unable to initialize secure payment order with Razorpay. Please try again.');
+      return;
     }
 
     // Razorpay Standard Checkout options
@@ -250,8 +255,14 @@ export const launchRazorpayCheckout = async (options: CheckoutOptions): Promise<
             razorpay_signature: response.razorpay_signature
           };
 
-          // STEP 3: Verify signature on backend
+          // STEP 3: Strictly verify signature on backend before confirming order
           const verification = await verifyPaymentSignature(payloadToVerify);
+          if (!verification.success) {
+            options.onError?.(
+              verification.error || 'Payment signature verification failed. Please contact info@konichiwamart.com if money was debited.'
+            );
+            return;
+          }
           options.onSuccess(payloadToVerify, verification);
         } catch (verifyErr: any) {
           options.onError?.(verifyErr.message || 'Payment signature verification failed.');

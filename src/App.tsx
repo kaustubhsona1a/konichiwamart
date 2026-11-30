@@ -104,7 +104,7 @@ import {
   customerSignOut,
   fetchCustomerAddressesFromSupabase,
   fetchCustomerOrdersFromSupabase,
-  fetchAllOrdersFromSupabase,
+  fetchAllOrdersWithStatus,
   updateOrderStatusInSupabase,
   deleteOrderFromSupabase,
   modifyOrderInSupabase,
@@ -409,20 +409,27 @@ export default function App() {
     return () => { isCancelled = true; };
   }, []);
 
+  const [ordersSyncError, setOrdersSyncError] = useState<string | null>(null);
+
   // Dedicated helper to refresh orders from Supabase & backend API
   const handleRefreshOrders = async (): Promise<Order[]> => {
     try {
-      const fetched = await fetchAllOrdersFromSupabase();
-      if (Array.isArray(fetched) && fetched.length > 0) {
-        setStoreOrders(fetched);
-        try {
-          localStorage.setItem('km_store_orders', JSON.stringify(fetched));
-        } catch {}
+      const result = await fetchAllOrdersWithStatus();
+      if (result.error) {
+        setOrdersSyncError(result.error);
+        return storeOrders;
       }
-      return fetched || [];
-    } catch (err) {
+      setOrdersSyncError(null);
+      setStoreOrders(result.orders);
+      try {
+        localStorage.setItem('km_store_orders', JSON.stringify(result.orders));
+      } catch {}
+      return result.orders;
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to synchronize orders from database.';
       console.warn('[Refresh Orders Error]:', err);
-      return [];
+      setOrdersSyncError(msg);
+      return storeOrders;
     }
   };
 
@@ -2273,6 +2280,10 @@ export default function App() {
       if (Array.isArray(freshProducts) && freshProducts.length > 0) {
         setProductsList(freshProducts);
       }
+      // If an operator session is also active on this device, sync Operator Portal orders immediately
+      if (getStoredOperatorSession()) {
+        handleRefreshOrders();
+      }
     } catch (syncErr) {
       console.warn('[Supabase Sync Warning]:', syncErr);
     }
@@ -2910,6 +2921,7 @@ export default function App() {
           setAdminEditingProduct(null);
         }}
         orders={storeOrders}
+        ordersSyncError={ordersSyncError}
         onRefreshOrders={handleRefreshOrders}
         onUpdateOrderStatus={handleUpdateOrderStatus}
         onDeleteOrder={handleDeleteOrder}
